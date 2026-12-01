@@ -1,0 +1,38 @@
+--- a/pjmedia/src/pjmedia-codec/opencore_amr.c
++++ b/pjmedia/src/pjmedia-codec/opencore_amr.c
+@@ -182,11 +182,11 @@
+ 
+ static pjmedia_codec_amr_config def_config[2] =
+ {{ /* AMR-NB */
+-    PJ_FALSE,       /* octet align      */
+-    5900            /* bitrate          */
++    PJ_TRUE,        /* octet align (Jio requires octet-aligned) */
++    12200           /* bitrate (12.2 kbps, AMR mode 7) */
+  },
+  { /* AMR-WB */
+-    PJ_FALSE,       /* octet align      */
++    PJ_TRUE,        /* octet align (Jio requires octet-aligned) */
+     12650           /* bitrate          */
+  }};
+ 
+@@ -434,13 +434,18 @@
+     attr->info.pt = (pj_uint8_t)id->pt;
+ 
+     attr->setting.frm_per_pkt = 1;
+-    attr->setting.vad = 1;
++    attr->setting.vad = 0;
+     attr->setting.plc = 1;
+ 
+     if (def_config[idx].octet_align) {
+-        attr->setting.dec_fmtp.cnt = 1;
++        attr->setting.dec_fmtp.cnt = 2;
+         attr->setting.dec_fmtp.param[0].name = pj_str("octet-align");
+         attr->setting.dec_fmtp.param[0].val = pj_str("1");
++        /* JUICE re-INVITEs expect mode-set to be echoed. */
++        attr->setting.dec_fmtp.param[1].name = pj_str("mode-set");
++        attr->setting.dec_fmtp.param[1].val = (idx == IDX_AMR_NB)
++            ? pj_str("0,1,2,3,4,5,6,7")
++            : pj_str("0,1,2,3,4,5,6,7,8");
+     }
+ 
+     /* Default all other flag bits disabled. */

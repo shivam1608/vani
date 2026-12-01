@@ -1,0 +1,6 @@
+/build/
+/jio-sip
+config/.env
+config/*
+!config/.gitkeep
+*.log
