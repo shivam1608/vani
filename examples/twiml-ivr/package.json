@@ -1,0 +1,10 @@
+{
+  "name": "vani-twiml-ivr",
+  "private": true,
+  "version": "1.0.0",
+  "description": "A simple TwiML IVR for Vani: menu, timeout, repeat, and optional media streams.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Response>
+  <Record />
+  <Gather
+      action="http://192.168.29.25:3200/ivr/select"
+      method="POST"
+      numDigits="1"
+      timeout="15"
+      actionOnEmptyResult="true">
+    <Say voice="woman">Press 1 for sales. Press 2 for support. Press 0 to repeat this menu.</Say>
+  </Gather>
+  <Say voice="woman">No input received. Goodbye.</Say>
+  <Hangup />
+</Response>
