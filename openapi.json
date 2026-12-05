@@ -1,0 +1,854 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Vani Voice API",
+    "version": "1.0.0",
+    "description": "Twilio-compatible REST API for the self-hosted Vani JioFiber bridge.\n\nBase path: `/v1`. The old `/2010-04-01` path remains as a hidden compatibility alias. The `.json` suffix on resource paths is conventional and optional.\n\nAuthentication uses HTTP Basic auth with either the Account SID and Auth Token, or an API key SID (`SK...`) and its secret.\n\nCalls can execute TwiML, connect to a WebSocket Media Stream, or both. `StatusCallback` receives Twilio-style call events. Media Streams use the Twilio WebSocket message format with 8 kHz \u00b5-law audio.\n\nThe dashboard's `/api` endpoints are session-authenticated and are not part of this public API specification.",
+    "contact": {
+      "name": "Vani",
+      "url": "https://vani.shivzee.in"
+    },
+    "license": {
+      "name": "MIT",
+      "url": "https://github.com/shivam1608/vani/blob/main/LICENSE"
+    }
+  },
+  "externalDocs": {
+    "description": "Vani documentation",
+    "url": "https://vani.shivzee.in/docs/"
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "The Vani host serving the API. Replace with the deployment base URL if needed."
+    }
+  ],
+  "security": [
+    {
+      "basicAuth": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Account",
+      "description": "Account identity and API credentials."
+    },
+    {
+      "name": "Calls",
+      "description": "Create, inspect, and update calls."
+    },
+    {
+      "name": "Recordings",
+      "description": "Call recordings."
+    }
+  ],
+  "paths": {
+    "/v1/Accounts/{AccountSid}.json": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Fetch an account",
+        "operationId": "fetchAccount",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AccountSid"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The account resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/v1/Accounts/{AccountSid}/Calls.json": {
+      "get": {
+        "tags": [
+          "Calls"
+        ],
+        "summary": "List calls",
+        "operationId": "listCalls",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AccountSid"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/FilterTo"
+          },
+          {
+            "$ref": "#/components/parameters/FilterFrom"
+          },
+          {
+            "$ref": "#/components/parameters/FilterStatus"
+          },
+          {
+            "$ref": "#/components/parameters/FilterDirection"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of calls.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Calls"
+        ],
+        "summary": "Create a call",
+        "description": "Queues an outbound call through the registered JioFiber line. Pass `Url`, `Twiml`, or `StreamUrl` to control what happens after answer. If none are supplied, the outbound routing rules and fallback configured in the dashboard are used.",
+        "operationId": "createCall",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AccountSid"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCallRequest"
+              },
+              "examples": {
+                "inlineTwiml": {
+                  "value": {
+                    "To": "+919876543210",
+                    "From": "+919876543210",
+                    "Twiml": "<Response><Connect><Stream url=\"wss://example.com/audio\" /></Connect></Response>"
+                  }
+                }
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCallRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The call was queued.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Call"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/Accounts/{AccountSid}/Calls/{CallSid}.json": {
+      "get": {
+        "tags": [
+          "Calls"
+        ],
+        "summary": "Fetch a call",
+        "operationId": "fetchCall",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AccountSid"
+          },
+          {
+            "$ref": "#/components/parameters/CallSid"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The call resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Call"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Calls"
+        ],
+        "summary": "Update a live call",
+        "description": "End a live call with `Status`, or redirect it with `Twiml` or `Url`.",
+        "operationId": "updateCall",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AccountSid"
+          },
+          {
+            "$ref": "#/components/parameters/CallSid"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCallRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCallRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated call resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Call"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/v1/Accounts/{AccountSid}/Calls/{CallSid}/Recordings.json": {
+      "get": {
+        "tags": [
+          "Recordings"
+        ],
+        "summary": "List recordings for a call",
+        "operationId": "listCallRecordings",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AccountSid"
+          },
+          {
+            "$ref": "#/components/parameters/CallSid"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recordings for the call.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "basicAuth": {
+        "type": "http",
+        "scheme": "basic",
+        "description": "Use the Account SID and Auth Token, or an API key SID (SK...) and its secret."
+      }
+    },
+    "parameters": {
+      "AccountSid": {
+        "name": "AccountSid",
+        "in": "path",
+        "required": true,
+        "description": "The account SID. The `.json` suffix shown in the path is optional.",
+        "schema": {
+          "type": "string",
+          "pattern": "^AC[0-9a-f]{32}$",
+          "example": "AC6e4752493a780e7f494470c681ec0c9a"
+        }
+      },
+      "CallSid": {
+        "name": "CallSid",
+        "in": "path",
+        "required": true,
+        "description": "The call SID. The `.json` suffix shown in the path is optional.",
+        "schema": {
+          "type": "string",
+          "pattern": "^CA[0-9a-f]{32}$",
+          "example": "CA9f437b1c11656274542949403e629476"
+        }
+      },
+      "PageSize": {
+        "name": "PageSize",
+        "in": "query",
+        "required": false,
+        "description": "Number of calls per page. Values above 1000 fall back to 50.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "default": 50
+        }
+      },
+      "Page": {
+        "name": "Page",
+        "in": "query",
+        "required": false,
+        "description": "Zero-based page number.",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
+        }
+      },
+      "FilterTo": {
+        "name": "To",
+        "in": "query",
+        "required": false,
+        "description": "Only return calls to this number.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "FilterFrom": {
+        "name": "From",
+        "in": "query",
+        "required": false,
+        "description": "Only return calls from this number.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "FilterStatus": {
+        "name": "Status",
+        "in": "query",
+        "required": false,
+        "description": "Only return calls with this status.",
+        "schema": {
+          "$ref": "#/components/schemas/CallStatus"
+        }
+      },
+      "FilterDirection": {
+        "name": "Direction",
+        "in": "query",
+        "required": false,
+        "description": "Only return calls with this direction.",
+        "schema": {
+          "$ref": "#/components/schemas/CallDirection"
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Invalid request parameters.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": 21211,
+              "message": "To must contain a phone number",
+              "status": 400,
+              "more_info": "https://www.twilio.com/docs/errors/21211"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "Missing or invalid API credentials.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": 20003,
+              "message": "Authenticate",
+              "status": 401,
+              "more_info": "https://www.twilio.com/docs/errors/20003"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "The account, call, or recording was not found.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": 20404,
+              "message": "The requested resource was not found",
+              "status": 404,
+              "more_info": "https://www.twilio.com/docs/errors/20404"
+            }
+          }
+        }
+      },
+      "InternalError": {
+        "description": "Internal server error.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": 20500,
+              "message": "Internal server error",
+              "status": 500,
+              "more_info": "https://www.twilio.com/docs/errors/20500"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "TwilioDate": {
+        "type": "string",
+        "description": "Twilio-style RFC 1123 timestamp.",
+        "example": "Sat, 05 Dec 2026 13:30:00 +0000"
+      },
+      "Account": {
+        "type": "object",
+        "required": [
+          "sid",
+          "friendly_name",
+          "status",
+          "type",
+          "auth_token",
+          "date_created",
+          "date_updated",
+          "uri"
+        ],
+        "properties": {
+          "sid": {
+            "type": "string",
+            "pattern": "^AC[0-9a-f]{32}$"
+          },
+          "friendly_name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "Full"
+            ]
+          },
+          "auth_token": {
+            "type": "string",
+            "format": "password",
+            "description": "The account auth token. Treat this as a secret."
+          },
+          "date_created": {
+            "$ref": "#/components/schemas/TwilioDate"
+          },
+          "date_updated": {
+            "$ref": "#/components/schemas/TwilioDate"
+          },
+          "uri": {
+            "type": "string",
+            "example": "/v1/Accounts/AC6e4752493a780e7f494470c681ec0c9a.json"
+          }
+        }
+      },
+      "CallStatus": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "initiated",
+          "ringing",
+          "in-progress",
+          "completed",
+          "busy",
+          "failed",
+          "no-answer",
+          "canceled"
+        ]
+      },
+      "CallDirection": {
+        "type": "string",
+        "enum": [
+          "inbound",
+          "outbound",
+          "outbound-api"
+        ]
+      },
+      "Call": {
+        "type": "object",
+        "required": [
+          "sid",
+          "account_sid",
+          "to",
+          "from",
+          "status",
+          "direction",
+          "api_version",
+          "date_created",
+          "date_updated",
+          "duration",
+          "uri"
+        ],
+        "properties": {
+          "sid": {
+            "type": "string",
+            "pattern": "^CA[0-9a-f]{32}$"
+          },
+          "account_sid": {
+            "type": "string",
+            "pattern": "^AC[0-9a-f]{32}$"
+          },
+          "parent_call_sid": {
+            "type": "string",
+            "nullable": true
+          },
+          "to": {
+            "type": "string"
+          },
+          "to_formatted": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "from_formatted": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CallStatus"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/CallDirection"
+          },
+          "api_version": {
+            "type": "string",
+            "enum": [
+              "v1"
+            ]
+          },
+          "date_created": {
+            "$ref": "#/components/schemas/TwilioDate"
+          },
+          "date_updated": {
+            "$ref": "#/components/schemas/TwilioDate"
+          },
+          "start_time": {
+            "type": "string",
+            "nullable": true,
+            "description": "Call answer time.",
+            "example": "Sat, 05 Dec 2026 13:30:00 +0000"
+          },
+          "end_time": {
+            "type": "string",
+            "nullable": true,
+            "description": "Call end time.",
+            "example": "Sat, 05 Dec 2026 13:30:11 +0000"
+          },
+          "duration": {
+            "type": "string",
+            "description": "Call duration in seconds, as a string.",
+            "example": "11"
+          },
+          "price": {
+            "type": "string",
+            "nullable": true
+          },
+          "price_unit": {
+            "type": "string",
+            "example": "USD"
+          },
+          "uri": {
+            "type": "string"
+          },
+          "subresource_uris": {
+            "type": "object",
+            "properties": {
+              "recordings": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "CallList": {
+        "type": "object",
+        "required": [
+          "calls",
+          "first_page_uri",
+          "next_page_uri",
+          "previous_page_uri",
+          "page",
+          "page_size",
+          "uri"
+        ],
+        "properties": {
+          "calls": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Call"
+            }
+          },
+          "first_page_uri": {
+            "type": "string"
+          },
+          "next_page_uri": {
+            "type": "string",
+            "description": "Empty when there is no next page."
+          },
+          "previous_page_uri": {
+            "type": "string",
+            "description": "Empty on the first page."
+          },
+          "page": {
+            "type": "integer"
+          },
+          "page_size": {
+            "type": "integer"
+          },
+          "uri": {
+            "type": "string"
+          }
+        }
+      },
+      "CreateCallRequest": {
+        "type": "object",
+        "required": [
+          "To"
+        ],
+        "properties": {
+          "To": {
+            "type": "string",
+            "description": "Destination phone number. Must contain at least 3 digits.",
+            "example": "+919876543210"
+          },
+          "From": {
+            "type": "string",
+            "description": "Stored and echoed for Twilio compatibility. The registered Jio line is always used upstream."
+          },
+          "Url": {
+            "type": "string",
+            "format": "uri",
+            "description": "TwiML URL fetched after the call is answered."
+          },
+          "Twiml": {
+            "type": "string",
+            "description": "Inline TwiML to execute after the call is answered.",
+            "example": "<Response><Say voice=\"woman\">Hello from Vani.</Say></Response>"
+          },
+          "StreamUrl": {
+            "type": "string",
+            "format": "uri",
+            "description": "Vani extension. WebSocket URL for a default media stream.",
+            "example": "wss://example.com/audio"
+          },
+          "StatusCallback": {
+            "type": "string",
+            "format": "uri",
+            "description": "URL that receives Twilio-style call state callbacks."
+          },
+          "StatusCallbackMethod": {
+            "type": "string",
+            "enum": [
+              "POST",
+              "GET"
+            ],
+            "default": "POST"
+          },
+          "Record": {
+            "type": "boolean",
+            "default": false,
+            "description": "Record the caller side of the call."
+          },
+          "SendDigits": {
+            "type": "string",
+            "description": "DTMF digits to send after the call is answered.",
+            "example": "ww1234"
+          },
+          "Timeout": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600,
+            "default": 60,
+            "description": "Ring timeout in seconds."
+          }
+        }
+      },
+      "UpdateCallRequest": {
+        "type": "object",
+        "properties": {
+          "Status": {
+            "type": "string",
+            "enum": [
+              "completed",
+              "canceled"
+            ],
+            "description": "End the live call."
+          },
+          "Twiml": {
+            "type": "string",
+            "description": "Inline TwiML that replaces the call's current instructions."
+          },
+          "Url": {
+            "type": "string",
+            "format": "uri",
+            "description": "TwiML URL that replaces the call's current instructions."
+          },
+          "StatusCallback": {
+            "type": "string",
+            "format": "uri",
+            "description": "Update the status callback URL."
+          }
+        }
+      },
+      "Recording": {
+        "type": "object",
+        "required": [
+          "sid",
+          "call_sid",
+          "account_sid",
+          "duration",
+          "date_created",
+          "uri"
+        ],
+        "properties": {
+          "sid": {
+            "type": "string",
+            "pattern": "^RE[0-9a-f]{32}$"
+          },
+          "call_sid": {
+            "type": "string",
+            "pattern": "^CA[0-9a-f]{32}$"
+          },
+          "account_sid": {
+            "type": "string",
+            "pattern": "^AC[0-9a-f]{32}$"
+          },
+          "duration": {
+            "type": "string",
+            "description": "Recording duration in seconds, as a string."
+          },
+          "date_created": {
+            "$ref": "#/components/schemas/TwilioDate"
+          },
+          "uri": {
+            "type": "string"
+          }
+        }
+      },
+      "RecordingList": {
+        "type": "object",
+        "required": [
+          "recordings"
+        ],
+        "properties": {
+          "recordings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Recording"
+            }
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "status",
+          "more_info"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "description": "Twilio-style error code."
+          },
+          "message": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "more_info": {
+            "type": "string",
+            "format": "uri"
+          }
+        }
+      }
+    }
+  }
+}
