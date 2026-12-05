@@ -1,0 +1,14 @@
+{
+  "name": "vani-wss-robot",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Vani Media Streams example: robot prompt, caller recording, and TwiML endpoint.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "generate:audio": "./generate-robot.sh"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
