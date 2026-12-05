@@ -1,0 +1,68 @@
+name: vani
+
+services:
+  sipd:
+    build:
+      context: ./sipd
+    image: vani-sipd:local
+    container_name: vani-sipd
+    # SIP and RTP must live in the host network namespace.
+    network_mode: host
+    restart: unless-stopped
+    command: ["daemon", "--socket", "/run/jio-sip/control.sock"]
+    volumes:
+      - sip-run:/run/jio-sip
+    healthcheck:
+      test: ["CMD-SHELL", "test -S /run/jio-sip/control.sock"]
+      interval: 5s
+      timeout: 2s
+      retries: 30
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  vani:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: vani-backend:local
+    container_name: vani
+    # Needed for RTP, the shared loopback media path, and Jio router access.
+    network_mode: host
+    restart: unless-stopped
+    depends_on:
+      sipd:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ:-Asia/Kolkata}
+      VANI_ADDR: ${VANI_ADDR:-:8080}
+      VANI_DATA_DIR: /data
+      VANI_WEB_DIR: /app/web
+      JIO_SIP_SOCKET: /run/jio-sip/control.sock
+      VANI_SIP_ADDR: ${VANI_SIP_ADDR:-127.0.0.1:5061}
+      VANI_MEDIA_ADDR: ${VANI_MEDIA_ADDR:-0.0.0.0:5070}
+      VANI_MEDIA_ADVERTISE: ${VANI_MEDIA_ADVERTISE:-127.0.0.1}
+      VANI_RTP_MIN: ${VANI_RTP_MIN:-41000}
+      VANI_RTP_MAX: ${VANI_RTP_MAX:-41200}
+      VANI_MASTER_KEY: ${VANI_MASTER_KEY:-}
+      VANI_SETUP_TOKEN: ${VANI_SETUP_TOKEN:-}
+      VANI_PUBLIC_BASE_URL: ${VANI_PUBLIC_BASE_URL:-}
+      VANI_SECURE_COOKIES: ${VANI_SECURE_COOKIES:-false}
+    volumes:
+      - vani-data:/data
+      - sip-run:/run/jio-sip
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  vani-data:
+  sip-run:
