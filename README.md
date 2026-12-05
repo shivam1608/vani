@@ -1,19 +1,276 @@
 # Vani
 
-Self-hosted JioFiber SIP bridge with a Twilio-compatible voice API.
+**Self-hosted JioFiber SIP bridge with a Twilio-compatible voice API.**
 
-Vani turns a JioFiber line into a programmable SIP endpoint. The project combines
-a native SIP B2BUA, a Go control plane, and a dashboard for provisioning,
-networking, calls, and routing.
+Vani turns a single JioFiber line into a programmable SIP/voice endpoint:
 
-## Goals
+- One-time OTP provisioning against the Jio router, owned by the backend.
+- A native `jio-sipd` B2BUA (pjsua) for Jio IMS registration, AMR/AMR-WB, and SIP bridging.
+- A Go control plane with encrypted credentials, a call/media engine, Twilio-style REST APIs, webhooks, and a React dashboard.
+- A single `docker compose up` deployment on the JioFiber LAN.
 
-- One-time OTP provisioning against the Jio router
-- A native SIP B2BUA for Jio IMS registration and AMR bridging
-- A Go control plane with encrypted credentials and a web dashboard
-- Twilio-compatible call APIs, webhooks, and Media Streams
-- A single `docker compose up` deployment on the JioFiber LAN
+## Architecture
+
+```mermaid
+flowchart TB
+    Browser["Browser<br/>dashboard"] -->|HTTP :8080| Dashboard
+    API["API client"] <-->|Twilio REST / callbacks| REST
+    App["TwiML / Media Streams app"] <-->|HTTP / WSS| REST
+    Softphone["Softphone / tailnet client"] <-->|SIP UDP :5061| Engine
+
+    subgraph Host["Vani host · Docker host network"]
+        subgraph Backend["Vani backend (Go)"]
+            Dashboard["React dashboard<br/>embedded static build"]
+            REST["Twilio-compatible REST<br/>status webhooks"]
+            OTP["Jio OTP provisioner"]
+            Store["Encrypted SQLite store<br/>AES-256-GCM"]
+            Media["Media server<br/>SIP / RTP / Media Streams"]
+            Control["Engine control client"]
+        end
+
+        subgraph EngineBox["jio-sipd (C++ / pjsua B2BUA)"]
+            Engine["Jio IMS registration<br/>AMR-WB / AMR / PCMU / PCMA"]
+        end
+    end
+
+    Dashboard --> REST
+    REST <--> Store
+    REST --> Media
+    OTP --> Store
+    Control <-->|Unix control socket| Engine
+    Media <-->|RTP / loopback| Engine
+    Engine -->|SIP/TLS| ONT["JioFiber ONT / IMS"]
+```
+
+## Quick start
+
+Requirements: Docker Engine + Compose, a Linux host on the JioFiber LAN, and the Jio router reachable at `192.168.29.1`.
+
+```bash
+cp .env.example .env        # optional
+docker compose up -d --build
+```
+
+Open **http://localhost:8080**.
+
+The first-run wizard asks for:
+
+1. An admin account for the dashboard.
+2. The Jio router address and the OTP sent to your Jio mobile.
+3. A moment while Vani fetches and encrypts the SIP credentials and starts the bridge.
+
+The dashboard then shows the registration state and the Twilio-compatible Account SID / Auth Token.
+
+> The SIP listener is **loopback-only** until you enable exposure from the Network page. This keeps the bridge private while still letting the internal media pipeline use it.
+
+## Expose SIP to LAN / Tailscale
+
+Go to **Network → SIP listener → Expose to network**.
+
+- Vani generates a local SIP username/password and requires digest auth.
+- The engine binds UDP `5061` on all interfaces.
+- LAN, `localhost`, and tailnet clients can coexist: the engine rewrites SDP and Contact per destination using the kernel routing table.
+- Configure your softphone with any non-loopback address shown on the page:
+
+| Setting | Value |
+|---|---|
+| Server | `<address>:5061` |
+| Transport | UDP |
+| Username / password | the local SIP credentials shown in the dashboard |
+| Codecs | AMR-WB, AMR, PCMU, PCMA, G.722 |
+| DTMF | RFC 4733 |
+
+Firewall: allow UDP `5061` and the pjsua RTP range (default `4000-4050`) from your softphone or tailnet. Do not expose these ports to the public internet.
+
+## Twilio-compatible API
+
+Use HTTP Basic auth with the **Account SID + Auth Token**, or create an API key (`SK...`) on the API keys page.
+
+Base path: `/v1`
+
+```bash
+curl -X POST http://localhost:8080/v1/Accounts/$ACCOUNT_SID/Calls.json \
+  -u "$ACCOUNT_SID:$AUTH_TOKEN" \
+  --data-urlencode "To=+919876543210" \
+  --data-urlencode "From=+919876543210" \
+  --data-urlencode 'Twiml=<Response><Connect><Stream url="wss://example.com/audio" /></Connect></Response>'
+```
+
+Implemented resources:
+
+| Method | Path |
+|---|---|
+| `GET` | `/Accounts/{sid}.json` |
+| `POST` | `/Accounts/{sid}/Calls.json` |
+| `GET` | `/Accounts/{sid}/Calls.json` |
+| `GET` | `/Accounts/{sid}/Calls/{callSid}.json` |
+| `POST` | `/Accounts/{sid}/Calls/{callSid}.json` |
+| `GET` | `/Accounts/{sid}/Calls/{callSid}/Recordings.json` |
+
+Create-call parameters: `To`, `From`, `Url`, `Twiml`, `StatusCallback`, `StatusCallbackMethod`, `Record`, `SendDigits`, `Timeout`, plus the Vani extension `StreamUrl`.
+
+`From` is stored and echoed for Twilio compatibility; the outbound call always uses the registered Jio line identity. `To` must contain a phone number (3+ digits).
+
+Update a live call with `Status=completed|canceled`, or redirect it with `Twiml` / `Url`.
+
+Supported TwiML subset:
+
+- `<Connect><Stream url="wss://..." /></Connect>` — bidirectional media takeover
+- `<Start><Stream url="wss://..." /></Start>` — one-way audio to your WebSocket
+- `<Say language="en-US" voice="woman" loop="1">...</Say>` — local TTS via Piper (`man`/`woman` select the bundled English voices)
+- `<Play>` — 8 kHz WAV (PCM16 or mu-law)
+- `<Pause length="..."/>`
+- `<Record>` — caller-side WAV recording
+- `<Gather>` — DTMF input with `action`, `method`, `numDigits`, `finishOnKey`, `timeout`, and `actionOnEmptyResult`; supports nested `<Say>`, `<Play>`, and `<Pause>`
+- `<Redirect method="GET|POST">...</Redirect>` — continue with another TwiML document
+- `<Hangup/>`, `<Reject reason="..."/>`
+
+Not implemented yet: `<Dial>` and speech recognition (`<Gather input="speech">`).
+
+### IVR example
+
+```xml
+<Response>
+  <Gather action="https://example.com/menu" numDigits="1" timeout="6">
+    <Say voice="woman">Press 1 for sales. Press 2 for support.</Say>
+  </Gather>
+  <Say>We did not receive any input. Goodbye.</Say>
+  <Hangup/>
+</Response>
+```
+
+The action URL receives the standard call parameters plus `Digits`. Relative action and redirect URLs resolve against the TwiML document URL.
+
+### Text to speech
+
+`<Say>` uses Piper voices bundled in the backend image:
+
+- `voice="man"` → `en_US-ryan-low`
+- `voice="woman"` → `en_US-lessac-low`
+
+Synthesis is cached in `/data/tts-cache` as µ-law, so repeated prompts — menus,
+greetings, IVR prompts — use no synthesis CPU after the first call. Only the
+English low models are bundled.
+
+### Media Streams
+
+Vani connects to your WSS URL and speaks Twilio's Media Streams protocol:
+
+- `connected` + `start` handshake
+- `media` events with base64 `audio/x-mulaw`, 8 kHz, 20 ms frames
+- `mark` / `clear` / `stop`
+- Send `media` frames back to the WebSocket to play audio to the caller (`<Connect>` only)
+
+### Webhooks
+
+`StatusCallback` receives form-encoded call events (`queued`, `initiated`, `ringing`, `in-progress`, `completed`, `busy`, `failed`, `no-answer`, `canceled`) with `CallSid`, `AccountSid`, `From`, `To`, `Direction`, `CallDuration`, and `Timestamp`.
+
+Status callbacks include `X-Twilio-Signature` (HMAC-SHA1) using the account auth token, so your app can validate them exactly like Twilio.
+
+## Call routing
+
+The dashboard has **Routing → Inbound** and **Routing → Outbound** pages. Each direction has a
+fallback action and an ordered list of rules.
+
+- Routing is bypassed by default. Adding the first rule enables it.
+- Rules match the caller number, the dialed number, or both, using exact, prefix, or regex matching.
+- The first enabled match wins.
+- Actions: use the fallback, connect a media stream, fetch a TwiML URL, execute inline TwiML,
+  forward an inbound call to another SIP server, or reject the call.
+- Explicit `Twiml`, `Url`, or `StreamUrl` instructions on an outbound API call always take priority
+  over routing rules.
+
+See the in-app routing pages for a simulator that shows which rule would match.
+
+## Examples
+
+- `examples/wss-robot` — Media Streams endpoint with a robot prompt, WAV recording, and a TwiML
+  endpoint.
+- `examples/twiml-ivr` — Press-1/press-2 IVR with timeout, repeat, optional media streams, and
+  caller-side recording.
+
+## OpenAPI
+
+The public Twilio-compatible API is described by an OpenAPI 3.0 document in
+[`openapi.json`](openapi.json). It covers account credentials, calls, call updates,
+recording listings, pagination, errors, and Basic auth.
+
+## Configuration
+
+Copy `.env.example` to `.env` for Compose overrides. The important values:
+
+| Variable | Meaning |
+|---|---|
+| `VANI_ADDR` | Dashboard/API listen address (default `:8080`) |
+| `VANI_MASTER_KEY` | Optional 32-byte/hex/base64 key for the encrypted store |
+| `VANI_SETUP_TOKEN` | Optional one-time token required by first-run setup |
+| `VANI_PUBLIC_BASE_URL` | Optional public origin; the dashboard Runtime tab can override it |
+| `VANI_SECURE_COOKIES` | Set `true` behind HTTPS |
+| `VANI_RTP_MIN` / `VANI_RTP_MAX` | Media-server RTP range (default `41000-41200`) |
+| `VANI_PIPER_BIN` | Piper binary (default `/opt/piper/piper`, bundled in the image) |
+| `VANI_PIPER_DATA` | Piper phoneme data (default `/opt/piper/espeak-ng-data`) |
+| `VANI_TTS_MODEL_MAN` | Male English voice model (default `en_US-ryan-low`) |
+| `VANI_TTS_MODEL_WOMAN` | Female English voice model (default `en_US-lessac-low`) |
+| `VANI_TTS_CACHE_DIR` | Cached µ-law output directory (default `/data/tts-cache`) |
+
+Runtime data lives in the `vani-data` volume:
+
+- `vani.db` — accounts, API keys, call history, encrypted Jio credentials
+- `master.key` — auto-generated encryption key (unless `VANI_MASTER_KEY` is set)
+- `recordings/` — WAV recordings
+
+**Back up `master.key`.** Without it, the encrypted Jio credentials cannot be recovered.
+
+The shared `sip-run` volume carries the `jio-sipd` control socket only; the SIP daemon never stores credentials.
+
+## Security notes
+
+- Jio credentials are encrypted at rest with AES-256-GCM and only pushed to `jio-sipd` over a mode-0600 Unix socket. `sipd` keeps the config in memory and passes it to the engine via environment variables; it never writes it to disk.
+- Dashboard passwords use Argon2id; API secrets are stored hashed (the secret is shown once).
+- SIP exposure requires local digest auth; the engine refuses to bind non-loopback without it.
+- The Jio router uses a self-signed certificate, so the provisioning and registration TLS paths do not verify the certificate. This is a LAN-only trust model.
+- Do not expose UDP 5061 or the RTP range to the internet without your own TLS/SBC layer.
+- The dashboard/API listens on `:8080` by default. Bind it to a private interface with `VANI_ADDR=127.0.0.1:8080` (or a reverse proxy/tunnel) and set `VANI_SETUP_TOKEN` if the instance is reachable before setup completes.
+
+## Development
+
+```bash
+# Terminal 1 — API/dashboard backend
+cd backend && go run ./cmd/vanid
+
+# Terminal 2 — dashboard dev server (proxies /api and /v1 to :8080)
+cd app && npm install && npm run dev
+
+# Build the SIP daemon natively (Ubuntu deps) or through Docker
+make -C sipd
+# or: docker compose build sipd
+```
+
+Useful targets:
+
+```bash
+make check     # go vet + production dashboard build
+make build     # bin/vanid + app/dist
+make docker    # build both runtime images
+make up        # docker compose up -d --build
+```
+
+## Layout
+
+```text
+backend/        Go control plane, media engine, Twilio API, encrypted store
+app/            Vite + React dashboard (embedded in the backend image)
+sipd/           backend-managed jio-sipd daemon + pjsua B2BUA
+compose.yaml    host-network deployment (sipd + vani)
+```
+
+## Limitations
+
+- Single Jio line per deployment; multiple API keys are supported.
+- Recordings currently capture the caller side only.
+- `<Dial>`, speech recognition, and conference TwiML verbs are not implemented.
+- The media server speaks G.711 toward the SIP daemon; Jio-side AMR transcoding happens in pjsua.
 
 ## License
 
-MIT
+MIT for the original project code. pjproject is GPLv2; a binary linking it is a GPLv2 combined work. See `sipd/LICENSE` and the upstream pjproject license.
