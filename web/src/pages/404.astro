@@ -1,0 +1,24 @@
+---
+import Base from '../layouts/Base.astro'
+import { withBase } from '../lib/url'
+---
+
+<Base
+  title="Page not found | Vani"
+  description="That page does not exist. Head back to the Vani documentation."
+  noindex={true}
+>
+  <section class="section">
+    <div class="shell" style="padding: 80px 0;">
+      <p class="kicker">404</p>
+      <h1 style="font-size: clamp(2.4rem, 6vw, 4rem); max-width: 12ch;">This page is off the line.</h1>
+      <p class="hero__lede" style="margin-top: 18px;">
+        The address does not match a page on this site. Try the docs or go back to the landing page.
+      </p>
+      <div class="hero__actions">
+        <a class="btn btn-primary" href={withBase('/docs/')}>Read the docs</a>
+        <a class="btn btn-secondary" href={withBase('/')}>Back to Vani</a>
+      </div>
+    </div>
+  </section>
+</Base>
