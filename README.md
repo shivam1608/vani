@@ -286,6 +286,7 @@ make up        # docker compose up -d --build
 backend/        Go control plane, media engine, Twilio API, encrypted store
 app/            Vite + React dashboard (embedded in the backend image)
 web/            Astro landing page + API docs (standalone static site)
+.github/        GitHub Pages deployment workflow
 sipd/           backend-managed jio-sipd daemon + pjsua B2BUA
 compose.yaml    host-network deployment (sipd + vani)
 ```

@@ -57,7 +57,7 @@ If the domain changes, update all three places:
 
 - `web/public/CNAME`
 - `SITE_URL` in `.github/workflows/pages.yml`
-- `cname` in the `configure-pages` step
+- the custom domain in repository **Settings → Pages**
 
 For a project page without a custom domain, use
 `SITE_URL=https://<user>.github.io BASE_PATH=/vani/` instead.
