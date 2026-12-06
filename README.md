@@ -1,12 +1,36 @@
-# Vani
+<p align="center">
+  <img src="app/public/favicon.svg" width="88" height="88" alt="Vani logo" />
+</p>
 
-**Self-hosted JioFiber SIP bridge with a Twilio-compatible voice API.**
+<h1 align="center">Vani</h1>
+
+<p align="center">
+  <strong>Self-hosted JioFiber SIP bridge with a Twilio-compatible voice API.</strong>
+</p>
+
+<p align="center">
+  <a href="https://vani.shivzee.in/docs/"><img src="https://img.shields.io/badge/Docs-vani.shivzee.in-1f6feb?style=for-the-badge&logo=readthedocs&logoColor=white" alt="Documentation" /></a>
+  <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=for-the-badge&logo=go&logoColor=white" alt="Go 1.26" />
+  <img src="https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker Compose" />
+  <img src="https://img.shields.io/badge/Twilio-compatible-F22F46?style=for-the-badge&logo=twilio&logoColor=white" alt="Twilio-compatible" />
+  <a href="openapi.json"><img src="https://img.shields.io/badge/OpenAPI-3.0-6BA539?style=for-the-badge&logo=openapiinitiative&logoColor=white" alt="OpenAPI 3.0" /></a>
+  <img src="https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge" alt="MIT License" />
+</p>
+
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#twilio-compatible-api">API</a> ·
+  <a href="#call-routing">Routing</a> ·
+  <a href="https://vani.shivzee.in/docs/">Docs</a>
+</p>
 
 Vani turns a single JioFiber line into a programmable SIP/voice endpoint:
 
 - One-time OTP provisioning against the Jio router, owned by the backend.
 - A native `jio-sipd` B2BUA (pjsua) for Jio IMS registration, AMR/AMR-WB, and SIP bridging.
 - A Go control plane with encrypted credentials, a call/media engine, Twilio-style REST APIs, webhooks, and a React dashboard.
+- A standalone Astro landing page and API reference site in `web/`, built for static hosting and SEO.
 - A single `docker compose up` deployment on the JioFiber LAN.
 
 ## Architecture
@@ -251,6 +275,7 @@ Useful targets:
 ```bash
 make check     # go vet + production dashboard build
 make build     # bin/vanid + app/dist
+make site      # build the standalone Astro site into web/dist
 make docker    # build both runtime images
 make up        # docker compose up -d --build
 ```
@@ -260,9 +285,41 @@ make up        # docker compose up -d --build
 ```text
 backend/        Go control plane, media engine, Twilio API, encrypted store
 app/            Vite + React dashboard (embedded in the backend image)
+web/            Astro landing page + API docs (standalone static site)
 sipd/           backend-managed jio-sipd daemon + pjsua B2BUA
 compose.yaml    host-network deployment (sipd + vani)
 ```
+
+## Static site
+
+The `web/` folder is a standalone Astro site for the landing page and API reference. It is **not**
+part of the Compose stack and is not copied into the Vani backend image. Build it with:
+
+```bash
+make site
+# output: web/dist/
+```
+
+Deploy `web/dist/` to any static host (Cloudflare Pages, Netlify, GitHub Pages, nginx). Set
+`SITE_URL` at build time to emit the correct canonical URLs and sitemap entries:
+
+```bash
+SITE_URL=https://vani.example.com npm --prefix web run build
+```
+
+For a GitHub Pages project site, include the repository base path:
+
+```bash
+SITE_URL=https://<user>.github.io BASE_PATH=/vani/ npm --prefix web run build
+```
+
+Publish `web/dist/` as-is. The build includes `.nojekyll` so Astro's `_astro/` assets are served by
+GitHub Pages.
+
+For the custom domain `vani.shivzee.in`, `web/public/CNAME` and
+`.github/workflows/pages.yml` are included. The workflow builds with
+`SITE_URL=https://vani.shivzee.in BASE_PATH=/` and deploys to Pages. Point the `vani` DNS record at
+`shivam1608.github.io`, then set the custom domain and enable HTTPS in the repository Pages settings.
 
 ## Limitations
 
@@ -274,3 +331,20 @@ compose.yaml    host-network deployment (sipd + vani)
 ## License
 
 MIT for the original project code. pjproject is GPLv2; a binary linking it is a GPLv2 combined work. See `sipd/LICENSE` and the upstream pjproject license.
+
+## Support
+
+<p align="center">
+  If Vani is useful to you, you can support development with a coffee.
+</p>
+
+<p align="center">
+  <a href="https://buymeacoffee.com/shivzee">
+    <img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black" alt="Buy Me a Coffee" />
+  </a>
+</p>
+
+<p align="center">
+  <sub>Built by <a href="https://github.com/shivam1608">shivam1608</a> · <a href="https://vani.shivzee.in">vani.shivzee.in</a></sub>
+</p>
+
