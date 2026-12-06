@@ -73,6 +73,14 @@ listener; the engine refuses that unless `LOCAL_USER`/`LOCAL_PASSWORD` are set.
   `P-Asserted-Identity` toward the local media endpoint.
 - `DEST_TO_LOCAL` points inbound calls at the Vani media server.
 
+## Credits
+
+Thanks to these projects for prior work and reference material on JioFiber SIP
+bridging:
+
+- [sidhantjohnaind/sipserver](https://github.com/sidhantjohnaind/sipserver)
+- [sivatheja10/jiofiber-bridge](https://github.com/sivatheja10/jiofiber-bridge)
+
 ## License
 
 MIT for the original code. pjproject is GPLv2; a compiled binary linking it is
