@@ -33,6 +33,15 @@ Vani turns a single JioFiber line into a programmable SIP/voice endpoint:
 - A standalone Astro landing page and API reference site in `web/`, built for static hosting and SEO.
 - A single `docker compose up` deployment on the JioFiber LAN.
 
+## Why?
+
+I'm an engineer, and I was not going to pay for expensive Twilio phone numbers when I already pay for my JioFiber home connection. Vani turns the line I already have into a programmable voice endpoint I can build against. It started as a general self-hosted SIP experiment, but since I have JioFiber at home, I built it around the line and router I actually have. It is meant for educational purposes only; use it with a line you own and follow your provider's terms.
+
+| Service | Status |
+| --- | --- |
+| JioFiber | Compatible |
+| Other services | Not implemented |
+
 ## Architecture
 
 ```mermaid
