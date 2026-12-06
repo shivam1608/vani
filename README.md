@@ -42,6 +42,13 @@ I'm an engineer, and I was not going to pay for expensive Twilio phone numbers w
 | JioFiber | Compatible |
 | Other services | Not implemented |
 
+## Upcoming
+
+- [ ] MCP server
+- [ ] Node.js SDK
+- [ ] Python SDK
+- [ ] Better routing rules
+
 ## Architecture
 
 ```mermaid
