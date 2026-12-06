@@ -1,0 +1,722 @@
+---
+import Base from '../layouts/Base.astro'
+import { withBase } from '../lib/url'
+import { Code } from 'astro:components'
+
+const site = Astro.site ?? new URL('https://vani.shivzee.in')
+const siteURL = new URL(withBase('/'), site).toString()
+const description =
+  'Vani turns a JioFiber landline into a self-hosted, Twilio-compatible voice API. Answer with TwiML, stream call audio to your own WebSocket, and keep credentials encrypted on your hardware.'
+
+const curlSnippet = String.raw`curl -X POST "$BASE/v1/Accounts/$ACCOUNT_SID/Calls.json" \
+  -u "$ACCOUNT_SID:$AUTH_TOKEN" \
+  --data-urlencode "To=+919876543210" \
+  --data-urlencode 'Twiml=<Response><Say voice="woman">Hello from Vani.</Say></Response>'`
+
+const nodeSnippet = String.raw`const base = process.env.BASE_URL
+const sid = process.env.ACCOUNT_SID
+const token = process.env.AUTH_TOKEN
+const auth = Buffer.from(sid + ':' + token).toString('base64')
+
+const body = new URLSearchParams({
+  To: '+919876543210',
+  Twiml: '<Response><Say voice="woman">Hello from Vani.</Say></Response>',
+})
+
+const response = await fetch(base + '/v1/Accounts/' + sid + '/Calls.json', {
+  method: 'POST',
+  headers: {
+    Authorization: 'Basic ' + auth,
+    'Content-Type': 'application/x-www-form-urlencoded',
+  },
+  body,
+})
+
+console.log(await response.json())`
+
+const pythonSnippet = String.raw`import base64
+import json
+import os
+import urllib.parse
+import urllib.request
+
+base = os.environ["BASE_URL"]
+sid = os.environ["ACCOUNT_SID"]
+token = os.environ["AUTH_TOKEN"]
+
+body = urllib.parse.urlencode({
+    "To": "+919876543210",
+    "Twiml": '<Response><Say voice="woman">Hello from Vani.</Say></Response>',
+}).encode()
+
+request = urllib.request.Request(
+    base + "/v1/Accounts/" + sid + "/Calls.json",
+    data=body,
+    method="POST",
+)
+request.add_header(
+    "Authorization",
+    "Basic " + base64.b64encode((sid + ":" + token).encode()).decode(),
+)
+request.add_header("Content-Type", "application/x-www-form-urlencoded")
+
+with urllib.request.urlopen(request) as response:
+    print(json.load(response))`
+
+const goSnippet = String.raw`package main
+
+import (
+	"encoding/base64"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+)
+
+func main() {
+	sid := os.Getenv("ACCOUNT_SID")
+	token := os.Getenv("AUTH_TOKEN")
+	base := os.Getenv("BASE_URL")
+
+	form := url.Values{
+		"To":    {"+919876543210"},
+		"Twiml": {"<Response><Say voice=\"woman\">Hello from Vani.</Say></Response>"},
+	}
+
+	request, _ := http.NewRequest(
+		"POST",
+		fmt.Sprintf("%s/v1/Accounts/%s/Calls.json", base, sid),
+		strings.NewReader(form.Encode()),
+	)
+	request.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(sid+":"+token)))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		panic(err)
+	}
+	defer response.Body.Close()
+
+	body, _ := io.ReadAll(response.Body)
+	fmt.Println(string(body))
+}`
+
+const javaSnippet = String.raw`import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+
+public class CreateCall {
+    public static void main(String[] args) throws Exception {
+        String sid = System.getenv("ACCOUNT_SID");
+        String token = System.getenv("AUTH_TOKEN");
+        String base = System.getenv("BASE_URL");
+
+        String form = "To=" + URLEncoder.encode("+919876543210", StandardCharsets.UTF_8)
+            + "&Twiml=" + URLEncoder.encode(
+                "<Response><Say voice=\"woman\">Hello from Vani.</Say></Response>",
+                StandardCharsets.UTF_8);
+
+        HttpRequest request = HttpRequest.newBuilder()
+            .uri(URI.create(base + "/v1/Accounts/" + sid + "/Calls.json"))
+            .header("Authorization", "Basic " + Base64.getEncoder()
+                .encodeToString((sid + ":" + token).getBytes(StandardCharsets.UTF_8)))
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .POST(HttpRequest.BodyPublishers.ofString(form))
+            .build();
+
+        HttpResponse<String> response = HttpClient.newHttpClient()
+            .send(request, HttpResponse.BodyHandlers.ofString());
+
+        System.out.println(response.body());
+    }
+}`
+
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'WebSite',
+      '@id': siteURL + '#website',
+      url: siteURL,
+      name: 'Vani',
+      description,
+      inLanguage: 'en',
+    },
+    {
+      '@type': 'SoftwareApplication',
+      name: 'Vani',
+      applicationCategory: 'DeveloperApplication',
+      applicationSubCategory: 'Voice API',
+      operatingSystem: 'Linux',
+      description,
+      url: siteURL,
+      image: new URL(withBase('/og.png'), site).toString(),
+      codeRepository: 'https://github.com/shivam1608/vani',
+      license: 'https://github.com/shivam1608/vani/blob/main/LICENSE',
+      programmingLanguage: 'Go',
+      runtimePlatform: 'Linux',
+      isAccessibleForFree: true,
+      offers: {
+        '@type': 'Offer',
+        price: '0',
+        priceCurrency: 'USD',
+      },
+      sameAs: ['https://github.com/shivam1608/vani'],
+      featureList: [
+        'Inbound and outbound call routing',
+        'TwiML prompts and DTMF IVR',
+        'Twilio-compatible REST API',
+        'Media Streams over WebSocket',
+        'Local Piper text-to-speech',
+        'Caller-side recording',
+        'Softphone access with digest auth',
+        'Encrypted credentials at rest',
+      ],
+    },
+  ],
+}
+---
+
+<Base
+  title="Vani | Self-hosted voice API for JioFiber"
+  description={description}
+  jsonLd={jsonLd}
+>
+  <section class="hero">
+    <div class="shell hero__copy">
+      <h1>Your landline is now an API.</h1>
+      <p class="hero__lede">
+        Vani turns your JioFiber line into a programmable voice endpoint. Keep the number, answer
+        calls with TwiML, stream audio to your own WebSocket, and keep every credential on your
+        hardware.
+      </p>
+      <div class="install">
+        <span class="install__prompt" aria-hidden="true">$</span>
+        <code>git clone https://github.com/shivam1608/vani &amp;&amp; cd vani &amp;&amp; docker compose up -d --build</code>
+        <button
+          class="install__copy"
+          type="button"
+          data-copy="git clone https://github.com/shivam1608/vani && cd vani && docker compose up -d --build"
+          aria-label="Copy install command"
+          title="Copy install command"
+        >
+          <svg class="copy-icon" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" stroke="currentColor" stroke-width="1.3"></rect>
+            <path d="M10.5 3.5V3A1.5 1.5 0 0 0 9 1.5H3A1.5 1.5 0 0 0 1.5 3v6A1.5 1.5 0 0 0 3 10.5h.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"></path>
+          </svg>
+          <svg class="check-icon" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="m3 8.5 3 3 7-7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path>
+          </svg>
+        </button>
+      </div>
+      <div class="hero__actions">
+        <a class="btn btn-primary" href={withBase('/docs/#1-run-the-stack')}>
+          Install with Docker
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+            <path d="M3 7h8M7.5 3.5 11 7l-3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path>
+          </svg>
+        </a>
+        <a class="btn btn-secondary" href={withBase('/docs/')}>
+          Read the docs
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+            <path d="M3 7h8M7.5 3.5 11 7l-3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path>
+          </svg>
+        </a>
+      </div>
+    </div>
+
+    <div class="shell hero__shot-wrap">
+      <figure class="hero-shot" data-hero-shot>
+        <img
+          src={withBase('/dashboard.webp')}
+          alt="Vani dashboard showing line status, recent calls, and network exposure with sensitive values blurred"
+          width="1600"
+          height="900"
+          loading="eager"
+          fetchpriority="high"
+          decoding="async"
+        />
+      </figure>
+    </div>
+  </section>
+
+  <section class="section routing-section" id="routing">
+    <div class="shell">
+      <div class="routing-intro">
+        <h2 class="section__title">Route every call to the right place.</h2>
+        <p class="section__note">
+          Match on the caller or the dialed number. The first match wins. Send the call to a media
+          stream, a TwiML document, a SIP target, or reject it.
+        </p>
+      </div>
+
+      <div class="routing-map-wrap" data-routing-map>
+        <svg class="route-map" viewBox="0 0 1200 460" role="img" aria-labelledby="route-map-title">
+          <title id="route-map-title">
+            An inbound call is matched against routing rules, then sent to a media stream, a TwiML
+            URL, or a SIP target.
+          </title>
+          <defs>
+            <pattern id="route-dots" width="22" height="22" patternUnits="userSpaceOnUse">
+              <circle cx="1" cy="1" r="1" fill="var(--line-strong)" opacity=".42"></circle>
+            </pattern>
+            <radialGradient id="route-fade">
+              <stop offset="42%" stop-color="#fff"></stop>
+              <stop offset="100%" stop-color="#000"></stop>
+            </radialGradient>
+            <mask id="route-mask">
+              <rect width="1200" height="460" fill="url(#route-fade)"></rect>
+            </mask>
+          </defs>
+
+          <rect width="1200" height="460" fill="url(#route-dots)" mask="url(#route-mask)"></rect>
+
+          <path class="route-line" data-route-line pathLength="1" d="M108 230 C 180 230, 190 105, 300 105 C 500 105, 650 105, 900 105"></path>
+          <path class="route-line" data-route-line pathLength="1" d="M108 230 C 200 230, 240 230, 900 230"></path>
+          <path class="route-line route-line--fallback" data-route-line pathLength="1" d="M108 230 C 180 230, 190 355, 300 355 C 500 355, 650 355, 900 355"></path>
+
+          <circle class="route-dot" data-route-dot r="3.4"></circle>
+          <circle class="route-dot" data-route-dot r="3.4"></circle>
+          <circle class="route-dot" data-route-dot r="3.4"></circle>
+
+          <circle cx="90" cy="230" r="13" class="route-ring"></circle>
+          <circle cx="90" cy="230" r="4" class="route-core"></circle>
+          <text x="90" y="272" text-anchor="middle" class="route-title">JioFiber</text>
+          <text x="90" y="290" text-anchor="middle" class="route-sub">inbound call</text>
+
+          <g class="route-rule">
+            <circle cx="330" cy="105" r="4" class="route-point"></circle>
+            <text x="330" y="85" class="route-num">01</text>
+            <text x="356" y="85" class="route-condition">caller starts +9198</text>
+          </g>
+          <g class="route-rule">
+            <circle cx="330" cy="230" r="4" class="route-point"></circle>
+            <text x="330" y="210" class="route-num">02</text>
+            <text x="356" y="210" class="route-condition">dialed +919876543210</text>
+          </g>
+          <g class="route-rule">
+            <circle cx="330" cy="355" r="4" class="route-point route-point--fallback"></circle>
+            <text x="330" y="335" class="route-num route-num--fallback">fb</text>
+            <text x="356" y="335" class="route-condition route-condition--fallback">no match</text>
+          </g>
+
+          <g class="route-dest">
+            <circle cx="900" cy="105" r="5" class="route-point"></circle>
+            <text x="930" y="99" class="route-dest-title">media stream</text>
+            <text x="930" y="121" class="route-sub">wss://your-app/audio</text>
+          </g>
+          <g class="route-dest">
+            <circle cx="900" cy="230" r="5" class="route-point"></circle>
+            <text x="930" y="224" class="route-dest-title">TwiML document</text>
+            <text x="930" y="246" class="route-sub">https://your-app/menu</text>
+          </g>
+          <g class="route-dest">
+            <circle cx="900" cy="355" r="5" class="route-point route-point--fallback"></circle>
+            <text x="930" y="349" class="route-dest-title">SIP target</text>
+            <text x="930" y="371" class="route-sub">or reject before dialing</text>
+          </g>
+
+          <text x="260" y="272" text-anchor="middle" class="route-annotation">first match wins</text>
+        </svg>
+
+        <div class="routing-mobile">
+          <span class="routing-mobile__progress"></span>
+          <div class="routing-mobile__source">
+            <span class="routing-mobile__dot"></span>
+            <strong>JioFiber</strong>
+            <span>inbound call</span>
+          </div>
+          <div class="routing-mobile__item">
+            <span class="routing-mobile__num">01</span>
+            <div>
+              <strong>caller starts +9198</strong>
+              <span>→ media stream</span>
+            </div>
+          </div>
+          <div class="routing-mobile__item">
+            <span class="routing-mobile__num">02</span>
+            <div>
+              <strong>dialed +919876543210</strong>
+              <span>→ TwiML document</span>
+            </div>
+          </div>
+          <div class="routing-mobile__item routing-mobile__item--fallback">
+            <span class="routing-mobile__num">fb</span>
+            <div>
+              <strong>no match</strong>
+              <span>→ SIP target or reject</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="routing-foot">
+        <p>
+          First match wins. Explicit <code>Twiml</code>, <code>Url</code>, or <code>StreamUrl</code>{' '}
+          still wins on outbound calls.
+        </p>
+        <a class="btn btn-secondary" href={withBase('/docs/routing/')}>
+          Read the routing docs
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+            <path d="M3 7h8M7.5 3.5 11 7l-3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path>
+          </svg>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="capabilities">
+    <div class="shell">
+      <div class="section__head">
+        <div>
+          <p class="kicker">What you can build</p>
+          <h2 class="section__title">A phone line that speaks HTTP.</h2>
+        </div>
+        <p class="section__note">
+          Point existing Twilio tooling at Vani, or write the call flow yourself. The API stays
+          small and predictable.
+        </p>
+      </div>
+
+      <div class="features">
+        <article class="feature">
+          <span class="feature__tag">01 / REST</span>
+          <h3>Twilio-compatible calls</h3>
+          <p>
+            Create, inspect, update, and hang up calls with HTTP Basic auth. Account SID, auth
+            token, and scoped API keys work the way you expect.
+          </p>
+          <div class="feature__code">
+            <span class="accent">POST</span> /v1/Accounts/{'{sid}'}/Calls.json
+          </div>
+        </article>
+
+        <article class="feature">
+          <span class="feature__tag">02 / TwiML</span>
+          <h3>Menus, prompts, redirects</h3>
+          <p>
+            Say a prompt with local TTS, gather keypad input, play audio, record the caller, or
+            hand control to another TwiML document.
+          </p>
+          <div class="feature__code">
+            {`<Gather numDigits="1" action="/menu">`}
+            <br />
+            &nbsp;&nbsp;{`<Say voice="woman">Press 1 for sales</Say>`}
+          </div>
+        </article>
+
+        <article class="feature">
+          <span class="feature__tag">03 / Media</span>
+          <h3>Audio on your terms</h3>
+          <p>
+            Connect a call to your WebSocket and exchange 8 kHz µ-law frames using Twilio's Media
+            Streams message shape. No third-party voice cloud.
+          </p>
+          <div class="feature__code">
+            <span class="accent">wss://</span>your-app.example/audio
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="quickstart">
+    <div class="shell quickstart">
+      <div>
+        <p class="kicker">Quick start</p>
+        <h2>From zero to a call.</h2>
+        <p>
+          Run the stack, connect the line through the dashboard, and POST a TwiML document. The
+          docs cover auth, call parameters, TwiML, and media streams.
+        </p>
+        <ol>
+          <li>
+            <span>Start the stack with <code>docker compose up -d --build</code>.</span>
+          </li>
+          <li>
+            <span>Finish the Jio OTP setup and copy the account credentials.</span>
+          </li>
+          <li>
+            <span>Place a call with the API, or configure an inbound TwiML URL.</span>
+          </li>
+        </ol>
+        <div class="quickstart__actions">
+          <a class="btn btn-secondary" href={withBase('/docs/')}>
+            Open the API reference
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+              <path d="M3 7h8M7.5 3.5 11 7l-3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path>
+            </svg>
+          </a>
+          <a
+            class="btn btn-secondary"
+            href="https://github.com/shivam1608/vani/tree/main/examples"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Examples
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+              <path d="M3 9 9 3M4 3h5v5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"></path>
+            </svg>
+          </a>
+        </div>
+      </div>
+
+      <div class="code-panel" data-code-tabs role="region" aria-label="Create call examples">
+        <div class="code-panel__bar">
+          <div class="code-tabs" role="tablist" aria-label="Example language">
+            <button
+              class="code-tab"
+              type="button"
+              role="tab"
+              id="example-tab-curl"
+              aria-controls="example-curl"
+              aria-selected="false"
+              tabindex="-1">curl</button
+            >
+            <button
+              class="code-tab is-active"
+              type="button"
+              role="tab"
+              id="example-tab-node"
+              aria-controls="example-node"
+              aria-selected="true"
+              tabindex="0">Node.js</button
+            >
+            <button
+              class="code-tab"
+              type="button"
+              role="tab"
+              id="example-tab-python"
+              aria-controls="example-python"
+              aria-selected="false"
+              tabindex="-1">Python</button
+            >
+            <button
+              class="code-tab"
+              type="button"
+              role="tab"
+              id="example-tab-go"
+              aria-controls="example-go"
+              aria-selected="false"
+              tabindex="-1">Go</button
+            >
+            <button
+              class="code-tab"
+              type="button"
+              role="tab"
+              id="example-tab-java"
+              aria-controls="example-java"
+              aria-selected="false"
+              tabindex="-1">Java</button
+            >
+          </div>
+        </div>
+
+        <div class="code-panes">
+          <div class="code-pane" id="example-curl" role="tabpanel" aria-labelledby="example-tab-curl" hidden>
+            <Code code={curlSnippet} lang="bash" theme="github-dark" />
+          </div>
+          <div class="code-pane is-active" id="example-node" role="tabpanel" aria-labelledby="example-tab-node">
+            <Code code={nodeSnippet} lang="javascript" theme="github-dark" />
+          </div>
+          <div class="code-pane" id="example-python" role="tabpanel" aria-labelledby="example-tab-python" hidden>
+            <Code code={pythonSnippet} lang="python" theme="github-dark" />
+          </div>
+          <div class="code-pane" id="example-go" role="tabpanel" aria-labelledby="example-tab-go" hidden>
+            <Code code={goSnippet} lang="go" theme="github-dark" />
+          </div>
+          <div class="code-pane" id="example-java" role="tabpanel" aria-labelledby="example-tab-java" hidden>
+            <Code code={javaSnippet} lang="java" theme="github-dark" />
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="features">
+    <div class="shell">
+      <div class="section__head">
+        <div>
+          <h2 class="section__title">Everything Vani can do.</h2>
+        </div>
+        <p class="section__note">
+          One JioFiber line, with routing, voice, media, and the API surface in one self-hosted
+          service.
+        </p>
+      </div>
+
+      <table class="feature-table">
+        <thead>
+          <tr>
+            <th scope="col">Capability</th>
+            <th scope="col">What it does</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="feature-table__group">
+            <th colspan="2" scope="rowgroup">Line &amp; calls</th>
+          </tr>
+          <tr>
+            <th scope="row">JioFiber provisioning</th>
+            <td>OTP setup through the dashboard. Credentials are encrypted before storage.</td>
+          </tr>
+          <tr>
+            <th scope="row">SIP registration</th>
+            <td>Keeps the line registered with a stable Jio device identity and reconnects.</td>
+          </tr>
+          <tr>
+            <th scope="row">Inbound calls</th>
+            <td>Answer with routing rules, TwiML, a default media stream, or a SIP forward.</td>
+          </tr>
+          <tr>
+            <th scope="row">Outbound calls</th>
+            <td>
+              Dial through Jio with inline <code>Twiml</code>, a <code>Url</code>, or a
+              <code>StreamUrl</code>.
+            </td>
+          </tr>
+
+          <tr class="feature-table__group">
+            <th colspan="2" scope="rowgroup">Routing</th>
+          </tr>
+          <tr>
+            <th scope="row">Inbound routing</th>
+            <td>Match the caller or dialed number with priority-ordered rules. First match wins.</td>
+          </tr>
+          <tr>
+            <th scope="row">Outbound routing</th>
+            <td>Route by destination before dialing. Explicit API instructions always take priority.</td>
+          </tr>
+          <tr>
+            <th scope="row">Rule actions</th>
+            <td>
+              Media stream, TwiML URL, inline TwiML, SIP forward, or reject. Rules can be reordered
+              and tested.
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">Rule testing</th>
+            <td>Preview which rule matches a caller/dialed pair without placing a call.</td>
+          </tr>
+
+          <tr class="feature-table__group">
+            <th colspan="2" scope="rowgroup">Voice &amp; media</th>
+          </tr>
+          <tr>
+            <th scope="row">TwiML</th>
+            <td>
+              <code>Say</code>, <code>Play</code>, <code>Pause</code>, <code>Gather</code>,
+              <code>Redirect</code>, <code>Record</code>, <code>Hangup</code>, and
+              <code>Reject</code>.
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">Local TTS</th>
+            <td>Piper voices for <code>&lt;Say&gt;</code>, cached so repeated prompts are free.</td>
+          </tr>
+          <tr>
+            <th scope="row">DTMF &amp; IVR</th>
+            <td>RFC 4733 keypad input with <code>&lt;Gather&gt;</code> action callbacks.</td>
+          </tr>
+          <tr>
+            <th scope="row">Media Streams</th>
+            <td>Bidirectional 8 kHz µ-law audio over your own WebSocket.</td>
+          </tr>
+          <tr>
+            <th scope="row">Recording</th>
+            <td>Caller-side WAV recordings, stored locally and playable from the dashboard.</td>
+          </tr>
+
+          <tr class="feature-table__group">
+            <th colspan="2" scope="rowgroup">Network</th>
+          </tr>
+          <tr>
+            <th scope="row">SIP exposure</th>
+            <td>Loopback-only by default. Enable the listener for LAN or tailnet softphones.</td>
+          </tr>
+          <tr>
+            <th scope="row">Softphones</th>
+            <td>Local digest auth, rotatable credentials, and the listener bound to your network.</td>
+          </tr>
+          <tr>
+            <th scope="row">Network addresses</th>
+            <td>Copyable LAN, Tailscale, and Docker endpoints for SIP clients.</td>
+          </tr>
+
+          <tr class="feature-table__group">
+            <th colspan="2" scope="rowgroup">API &amp; operations</th>
+          </tr>
+          <tr>
+            <th scope="row">Twilio-compatible API</th>
+            <td>
+              <code>/v1</code> account, calls, updates, and recordings with HTTP Basic auth.
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">API keys</th>
+            <td>Scoped keys with one-time secrets. Revoke one integration without touching the account.</td>
+          </tr>
+          <tr>
+            <th scope="row">Status callbacks</th>
+            <td>TwiML-style call events with an HMAC-SHA1 <code>X-Twilio-Signature</code>.</td>
+          </tr>
+          <tr>
+            <th scope="row">Dashboard</th>
+            <td>
+              Calls, logs, API keys, routing, network, settings, themes, and a privacy blur for
+              screenshots.
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">Security &amp; data</th>
+            <td>
+              AES-256-GCM secrets, Argon2id admin passwords, SQLite, and recordings in the
+              <code>vani-data</code> volume.
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">Runtime controls</th>
+            <td>Start, stop, and restart the SIP engine. Configure the public base URL.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <p class="feature-table__note">
+        One JioFiber line per instance. <code>&lt;Dial&gt;</code> and speech recognition are not
+        implemented. Recordings capture the caller side only.
+      </p>
+    </div>
+  </section>
+
+  <section class="closing">
+    <div class="shell closing__inner">
+      <div>
+        <h2>Keep the line. Own the stack.</h2>
+        <p>
+          Vani is software you run, not a service you rent. Start with the quick start or read the
+          full API reference.
+        </p>
+      </div>
+      <div class="closing__actions">
+        <a class="btn btn-primary" href={withBase('/docs/')}>Read the docs</a>
+        <a
+          class="btn btn-secondary"
+          href="https://github.com/shivam1608/vani"
+          target="_blank"
+          rel="noreferrer"
+        >
+          View source
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+            <path d="M3 9 9 3M4 3h5v5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"></path>
+          </svg>
+        </a>
+      </div>
+    </div>
+  </section>
+</Base>
