@@ -1,0 +1,35 @@
+---
+import Logo from './Logo.astro'
+import { withBase } from '../lib/url'
+
+const year = new Date().getFullYear()
+---
+
+<footer class="site-footer">
+  <div class="shell">
+    <div class="site-footer__inner">
+      <div>
+        <a class="site-footer__brand" href={withBase('/')}>
+          <Logo size={22} />
+          <span>vani</span>
+        </a>
+        <p class="site-footer__note">Keep the line, own the stack.</p>
+      </div>
+      <nav class="site-footer__links" aria-label="Footer navigation">
+        <a href={withBase('/docs/')}>Docs</a>
+        <a href={withBase('/docs/api/')}>API reference</a>
+        <a href="https://github.com/shivam1608/vani" target="_blank" rel="noreferrer">GitHub</a>
+        <a
+          href="https://github.com/shivam1608/vani/blob/main/LICENSE"
+          target="_blank"
+          rel="noreferrer">License</a
+        >
+      </nav>
+    </div>
+    <div class="site-footer__bottom">
+      <span>© {year} Vani</span>
+      <a href="https://github.com/shivam1608" target="_blank" rel="noreferrer">@shivzee</a>
+      <span>Not a hosted service. Run it on your own hardware.</span>
+    </div>
+  </div>
+</footer>

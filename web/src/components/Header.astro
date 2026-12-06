@@ -1,0 +1,51 @@
+---
+import Logo from './Logo.astro'
+import { withBase } from '../lib/url'
+
+const path = Astro.url.pathname
+const docsActive =
+  path.startsWith(withBase('/docs')) && !path.startsWith(withBase('/docs/api'))
+---
+
+<header class="site-header">
+  <div class="shell site-header__inner">
+    <a class="brand" href={withBase('/')} aria-label="Vani home">
+      <Logo />
+      <span class="brand-word">vani</span>
+    </a>
+
+    <nav class="site-nav" aria-label="Main navigation">
+      <a href={withBase('/docs/')} aria-current={docsActive ? 'true' : undefined}>Docs</a>
+      <a href={withBase('/docs/api/')} aria-current={path.startsWith(withBase('/docs/api')) ? 'true' : undefined}>
+        API
+      </a>
+      <button
+        class="theme-toggle"
+        type="button"
+        data-theme-toggle
+        aria-label="Switch to dark theme"
+        title="Switch to dark theme"
+      >
+        <svg class="icon-moon" width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <path d="M17 12.4A7.5 7.5 0 0 1 7.6 3a7.5 7.5 0 1 0 9.4 9.4Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"></path>
+        </svg>
+        <svg class="icon-sun" width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <circle cx="10" cy="10" r="3.2" stroke="currentColor" stroke-width="1.5"></circle>
+          <path d="M10 2v2M10 16v2M2 10h2M16 10h2M4.4 4.4l1.4 1.4M14.2 14.2l1.4 1.4M15.6 4.4l-1.4 1.4M5.8 14.2l-1.4 1.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>
+        </svg>
+      </button>
+      <a
+        class="nav-out"
+        href="https://github.com/shivam1608/vani"
+        target="_blank"
+        rel="noreferrer"
+      >
+        <span>GitHub</span>
+        <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+          <path d="M3 9 9 3M4 3h5v5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"></path>
+        </svg>
+      </a>
+      <a class="nav-cta" href={withBase('/docs/')}>Get started</a>
+    </nav>
+  </div>
+</header>
