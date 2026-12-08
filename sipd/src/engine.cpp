@@ -427,6 +427,89 @@ static bool get_local_ip_for_dst(const pj_sockaddr *dst, char *ip_buf, int ip_bu
 }
 
 
+static bool parse_uri_host(const pj_str_t &uri, std::string &host) {
+    if (!uri.ptr || uri.slen <= 0) return false;
+    std::string value(uri.ptr, (size_t)uri.slen);
+    auto at = value.find('@');
+    if (at == std::string::npos) return false;
+    std::string host_port = value.substr(at + 1);
+    auto semi = host_port.find(';');
+    if (semi != std::string::npos) host_port.resize(semi);
+    auto gt = host_port.find('>');
+    if (gt != std::string::npos) host_port.resize(gt);
+    host_port = trim(host_port);
+    if (host_port.empty()) return false;
+    if (host_port.front() == '[') {
+        auto end = host_port.find(']');
+        if (end == std::string::npos) return false;
+        host = host_port.substr(1, end - 1);
+    } else {
+        auto colon = host_port.rfind(':');
+        if (colon != std::string::npos) host_port.resize(colon);
+        host = host_port;
+    }
+    return !host.empty();
+}
+
+/* pjsua calls this after creating the local SDP and before sending it. This is
+ * the earliest point where the body exists, so use it to advertise the local
+ * address that actually routes to the softphone. */
+static void on_call_sdp_created(pjsua_call_id call_id,
+                                pjmedia_sdp_session *sdp,
+                                pj_pool_t *pool,
+                                const pjmedia_sdp_session *rem_sdp) {
+    PJ_UNUSED_ARG(rem_sdp);
+    if (!sdp || !pool) return;
+
+    pjsua_call_info ci;
+    if (pjsua_call_get_info(call_id, &ci) != PJ_SUCCESS) return;
+
+    /* Only the local softphone leg needs per-client address rewriting. Jio is
+     * reached over the upstream TLS account and keeps its own LAN address. */
+    if (ci.acc_id != g_loc_acc_id) return;
+
+    std::string host;
+    if (!parse_uri_host(ci.remote_contact, host) &&
+        !parse_uri_host(ci.remote_info, host)) {
+        pj_str_t fallback = pj_str((char*)g_registered_softphone_contact.c_str());
+        if (!parse_uri_host(fallback, host)) return;
+    }
+
+    pj_str_t host_str = pj_str((char*)host.c_str());
+    pj_sockaddr dst;
+    pj_bzero(&dst, sizeof(dst));
+    if (pj_sockaddr_init(pj_AF_INET(), &dst, &host_str, 5060) != PJ_SUCCESS) {
+        return;
+    }
+
+    char ip_buf[PJ_INET6_ADDRSTRLEN];
+    if (!get_local_ip_for_dst(&dst, ip_buf, sizeof(ip_buf))) return;
+
+    pj_strdup2(pool, &sdp->origin.addr, ip_buf);
+    if (sdp->conn) {
+        pj_strdup2(pool, &sdp->conn->addr, ip_buf);
+    }
+    for (unsigned mi = 0; mi < sdp->media_count; ++mi) {
+        pjmedia_sdp_media *media = sdp->media[mi];
+        if (!media) continue;
+        if (media->conn) {
+            pj_strdup2(pool, &media->conn->addr, ip_buf);
+        }
+        pjmedia_sdp_attr *rtcp = pjmedia_sdp_media_find_attr2(media, "rtcp", NULL);
+        if (rtcp && rtcp->value.slen > 0) {
+            std::string value(rtcp->value.ptr, (size_t)rtcp->value.slen);
+            auto pos = value.find("IN IP4 ");
+            if (pos != std::string::npos) {
+                value = value.substr(0, pos + 7) + ip_buf;
+                pj_strdup2(pool, &rtcp->value, value.c_str());
+            }
+        }
+    }
+
+    PJ_LOG(3, (THIS_FILE, "[sdp-fix] call %d advertises %s to %s",
+               call_id, ip_buf, host.c_str()));
+}
+
 static pj_status_t on_tx_msg_fix_contact(pjsip_tx_data *tdata) {
     if (!tdata || !tdata->msg) return PJ_SUCCESS;
     if (!tdata->tp_info.transport) return PJ_SUCCESS;
@@ -1094,6 +1177,7 @@ static int run_b2bua_server() {
     cfg.cb.on_incoming_call   = &on_incoming_call;
     cfg.cb.on_call_state      = &on_call_state;
     cfg.cb.on_call_media_state = &on_call_media_state;
+    cfg.cb.on_call_sdp_created = &on_call_sdp_created;
     cfg.cb.on_reg_state       = &on_reg_state;
     cfg.cb.on_dtmf_digit      = &on_dtmf_digit;
 
