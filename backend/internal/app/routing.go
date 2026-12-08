@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -9,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/shivam1608/vani/backend/internal/media"
@@ -58,6 +60,11 @@ func (a *App) routingDefault(direction string) routeDefault {
 	if direction == routingOutbound {
 		urlKey, streamKey = settingOutboundURL, settingOutboundStreamURL
 	}
+	if direction == routingInbound {
+		if value, _, _ := a.store.GetSetting(settingInboundSoftphone); value == "1" {
+			return routeDefault{Action: "softphone"}
+		}
+	}
 	endpoint, _, _ := a.store.GetSetting(urlKey)
 	stream, _, _ := a.store.GetSetting(streamKey)
 	endpoint = strings.TrimSpace(endpoint)
@@ -70,6 +77,28 @@ func (a *App) routingDefault(direction string) routeDefault {
 	default:
 		return routeDefault{Action: "pass"}
 	}
+}
+
+func (a *App) inboundSoftphoneDirect() bool {
+	if a.routingBypass(routingInbound) {
+		return false
+	}
+	rules, err := a.store.ListRoutes(routingInbound)
+	if err != nil || len(rules) > 0 {
+		return false
+	}
+	return a.routingDefault(routingInbound).Action == "softphone"
+}
+
+func (a *App) refreshInboundRouting() {
+	if a.sipd == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		_ = a.applyConfigNow(ctx)
+	}()
 }
 
 func (a *App) setRoutingDefault(direction, action, endpoint, stream string) error {
@@ -89,6 +118,11 @@ func (a *App) setRoutingDefault(direction, action, endpoint, stream string) erro
 			return errors.New("Stream URL must start with ws:// or wss://")
 		}
 		endpoint = ""
+	case "softphone":
+		if direction != routingInbound {
+			return errors.New("Softphone fallback is only supported for inbound routing")
+		}
+		endpoint, stream = "", ""
 	default:
 		return errors.New("Invalid default action")
 	}
@@ -100,7 +134,19 @@ func (a *App) setRoutingDefault(direction, action, endpoint, stream string) erro
 	if err := a.store.SetSetting(urlKey, endpoint); err != nil {
 		return err
 	}
-	return a.store.SetSetting(streamKey, stream)
+	if err := a.store.SetSetting(streamKey, stream); err != nil {
+		return err
+	}
+	if direction == routingInbound {
+		value := "0"
+		if action == "softphone" {
+			value = "1"
+		}
+		if err := a.store.SetSetting(settingInboundSoftphone, value); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (a *App) routingConfig(direction string) map[string]any {
@@ -122,6 +168,41 @@ func (a *App) handleRouting(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (a *App) handleInternalRoute(w http.ResponseWriter, r *http.Request) {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	if ip == nil || !ip.IsLoopback() {
+		writeError(w, http.StatusForbidden, "Local requests only")
+		return
+	}
+	var body struct {
+		From string `json:"from"`
+		To   string `json:"to"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	action := "media"
+	fallback := a.routingDefault(routingInbound).Action
+	if a.routingBypass(routingInbound) {
+		if fallback == "softphone" {
+			action = "softphone"
+		}
+	} else if route := a.matchRoute(routingInbound, body.From, body.To); route != nil {
+		if route.Action == "softphone" || (route.Action == "fallback" && fallback == "softphone") {
+			action = "softphone"
+		}
+	} else if fallback == "softphone" {
+		action = "softphone"
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"action": action})
+}
+
 func (a *App) handleUpdateRoutingDefault(w http.ResponseWriter, r *http.Request) {
 	direction, ok := routingDirection(r)
 	if !ok {
@@ -133,9 +214,13 @@ func (a *App) handleUpdateRoutingDefault(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
+	wasDirect := direction == routingInbound && a.inboundSoftphoneDirect()
 	if err := a.setRoutingDefault(direction, body.Action, body.URL, body.Stream); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	if direction == routingInbound && wasDirect != a.inboundSoftphoneDirect() {
+		a.refreshInboundRouting()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "default": a.routingDefault(direction)})
 }
@@ -153,9 +238,13 @@ func (a *App) handleUpdateRoutingBypass(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
+	wasDirect := direction == routingInbound && a.inboundSoftphoneDirect()
 	if err := a.setRoutingBypass(direction, body.Bypass); err != nil {
 		writeError(w, http.StatusInternalServerError, "Could not save routing state")
 		return
+	}
+	if direction == routingInbound && wasDirect != a.inboundSoftphoneDirect() {
+		a.refreshInboundRouting()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "bypass": body.Bypass})
 }
@@ -177,12 +266,16 @@ func (a *App) handleCreateRoutingRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	count, _ := a.store.CountRoutes(direction)
+	wasDirect := direction == routingInbound && a.inboundSoftphoneDirect()
 	if err := a.store.CreateRoute(&route); err != nil {
 		writeError(w, http.StatusInternalServerError, "Could not create the rule")
 		return
 	}
 	if count == 0 {
 		_ = a.setRoutingBypass(direction, false)
+	}
+	if direction == routingInbound && wasDirect != a.inboundSoftphoneDirect() {
+		a.refreshInboundRouting()
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"ok":     true,
@@ -235,6 +328,7 @@ func (a *App) handleDeleteRoutingRule(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Invalid rule id")
 		return
 	}
+	wasDirect := direction == routingInbound && a.inboundSoftphoneDirect()
 	if err := a.store.DeleteRoute(direction, id); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "Rule not found")
@@ -246,6 +340,9 @@ func (a *App) handleDeleteRoutingRule(w http.ResponseWriter, r *http.Request) {
 	count, _ := a.store.CountRoutes(direction)
 	if count == 0 {
 		_ = a.setRoutingBypass(direction, true)
+	}
+	if direction == routingInbound && wasDirect != a.inboundSoftphoneDirect() {
+		a.refreshInboundRouting()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":     true,
@@ -407,6 +504,11 @@ func validateRoute(route *store.Route) error {
 			return errors.New("Forward URI must be a sip: URI with a host")
 		}
 		route.StreamURL, route.TwiMLURL, route.InlineTwiML, route.RejectReason = "", "", "", ""
+	case "softphone":
+		if route.Direction != routingInbound {
+			return errors.New("Softphone routing is only supported for inbound rules")
+		}
+		route.StreamURL, route.TwiMLURL, route.InlineTwiML, route.RejectReason, route.SIPURI = "", "", "", "", ""
 	default:
 		return errors.New("Invalid rule action")
 	}

@@ -8,6 +8,11 @@
  */
 
 #include <unistd.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <fcntl.h>
 
 #include <iostream>
 #include <fstream>
@@ -279,6 +284,8 @@ static void notify_reauth_required(const char *detail) {
 }
 
 static std::string g_registered_softphone_contact;
+static std::string g_external_softphone_contact;
+static std::time_t g_external_softphone_expires = 0;
 
 static bool get_local_ip_for_dst(const pj_sockaddr *dst, char *ip_buf, int ip_buf_len);
 
@@ -290,6 +297,12 @@ static bool local_source_allowed(const std::string &source) {
         return false;
     }
     return true;
+}
+
+static bool source_is_loopback(const char *source) {
+    if (!source || !*source) return false;
+    const std::string value(source);
+    return value == "127.0.0.1" || value == "::1" || value == "localhost";
 }
 
 static pj_bool_t on_rx_request_reg(pjsip_rx_data *rdata) {
@@ -320,6 +333,7 @@ static pj_bool_t on_rx_request_reg(pjsip_rx_data *rdata) {
         }
 
         /* Save registered softphone contact for incoming call routing */
+        std::string registered_contact;
         if (method == PJSIP_REGISTER_METHOD) {
             if (rdata->pkt_info.src_name[0] != '\0') {
                 g_local_contact_ip = rdata->pkt_info.src_name;
@@ -330,13 +344,15 @@ static pj_bool_t on_rx_request_reg(pjsip_rx_data *rdata) {
                 int uri_len = pjsip_uri_print(PJSIP_URI_IN_CONTACT_HDR, c_hdr->uri, uri_buf, sizeof(uri_buf) - 1);
                 if (uri_len > 0) {
                     uri_buf[uri_len] = '\0';
-                    g_registered_softphone_contact = sanitize_sip_uri(uri_buf);
+                    registered_contact = sanitize_sip_uri(uri_buf);
+                    g_registered_softphone_contact = registered_contact;
                     PJ_LOG(3, (THIS_FILE, "[jio-sip] Softphone registered contact: %s", g_registered_softphone_contact.c_str()));
                 }
             } else if (rdata->pkt_info.src_name[0] != '\0') {
                 char src_buf[128];
                 pj_ansi_snprintf(src_buf, sizeof(src_buf), "sip:100@%s:%d", rdata->pkt_info.src_name, rdata->pkt_info.src_port);
-                g_registered_softphone_contact = src_buf;
+                registered_contact = src_buf;
+                g_registered_softphone_contact = registered_contact;
                 PJ_LOG(3, (THIS_FILE, "[jio-sip] Softphone registered from src: %s", g_registered_softphone_contact.c_str()));
             }
         }
@@ -374,10 +390,20 @@ static pj_bool_t on_rx_request_reg(pjsip_rx_data *rdata) {
                 if (expires_val > 0) {
                     g_local_sources[rdata->pkt_info.src_name] =
                         std::time(nullptr) + expires_val;
+                    if (!source_is_loopback(rdata->pkt_info.src_name) && !registered_contact.empty()) {
+                        g_external_softphone_contact = registered_contact;
+                        g_external_softphone_expires = std::time(nullptr) + expires_val;
+                        PJ_LOG(3, (THIS_FILE, "[jio-sip] External softphone contact: %s",
+                                   g_external_softphone_contact.c_str()));
+                    }
                 } else {
                     g_local_sources.erase(rdata->pkt_info.src_name);
                     g_registered_softphone_contact.clear();
                     g_local_contact_ip.clear();
+                    if (!source_is_loopback(rdata->pkt_info.src_name)) {
+                        g_external_softphone_contact.clear();
+                        g_external_softphone_expires = 0;
+                    }
                 }
             }
 
@@ -426,6 +452,87 @@ static bool get_local_ip_for_dst(const pj_sockaddr *dst, char *ip_buf, int ip_bu
     return ok;
 }
 
+
+static std::string json_escape(const std::string &value) {
+    std::string out;
+    out.reserve(value.size() + 8);
+    for (char c : value) {
+        if (c == '"' || c == '\\') out.push_back('\\');
+        out.push_back(c);
+    }
+    return out;
+}
+
+/* Ask the control plane whether this call should ring the softphone directly
+ * or go through the TwiML/media server. Only loopback HTTP is used. */
+static bool query_softphone_route(const std::string &from, const std::string &to,
+                                  bool &softphone) {
+    softphone = false;
+    std::string url = get_env_def("VANI_ROUTE_URL", "http://127.0.0.1:8080/api/internal/route");
+    if (url.rfind("http://", 0) != 0) return false;
+    std::string rest = url.substr(7);
+    auto slash = rest.find('/');
+    std::string host_port = rest.substr(0, slash);
+    std::string path = (slash == std::string::npos) ? "/" : rest.substr(slash);
+    std::string host = host_port;
+    int port = 80;
+    auto colon = host_port.rfind(':');
+    if (colon != std::string::npos) {
+        host = host_port.substr(0, colon);
+        port = std::atoi(host_port.c_str() + colon + 1);
+    }
+    if (host.empty() || port <= 0 || port > 65535) return false;
+
+    int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return false;
+    struct timeval tv {};
+    tv.tv_sec = 1;
+    tv.tv_usec = 0;
+    ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+
+    struct sockaddr_in addr {};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(static_cast<uint16_t>(port));
+    if (::inet_pton(AF_INET, host.c_str(), &addr.sin_addr) != 1 ||
+        ::connect(fd, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr)) != 0) {
+        ::close(fd);
+        return false;
+    }
+
+    std::string body = "{\"from\":\"" + json_escape(from) + "\",\"to\":\"" +
+                       json_escape(to) + "\"}";
+    std::ostringstream request;
+    request << "POST " << path << " HTTP/1.1\r\n"
+            << "Host: " << host_port << "\r\n"
+            << "Content-Type: application/json\r\n"
+            << "Content-Length: " << body.size() << "\r\n"
+            << "Connection: close\r\n\r\n"
+            << body;
+    std::string raw = request.str();
+    size_t sent = 0;
+    while (sent < raw.size()) {
+        ssize_t n = ::send(fd, raw.data() + sent, raw.size() - sent, 0);
+        if (n <= 0) {
+            ::close(fd);
+            return false;
+        }
+        sent += static_cast<size_t>(n);
+    }
+
+    std::string response;
+    char buf[4096];
+    for (int i = 0; i < 16 && response.size() < 16384; ++i) {
+        ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
+        if (n <= 0) break;
+        response.append(buf, static_cast<size_t>(n));
+    }
+    ::close(fd);
+
+    if (response.find("200 OK") == std::string::npos) return false;
+    softphone = response.find("\"action\":\"softphone\"") != std::string::npos;
+    return true;
+}
 
 static bool parse_uri_host(const pj_str_t &uri, std::string &host) {
     if (!uri.ptr || uri.slen <= 0) return false;
@@ -775,16 +882,69 @@ static void on_incoming_call(pjsua_acc_id acc_id, pjsua_call_id call_id,
                (int)ci.remote_info.slen, ci.remote_info.ptr,
                acc_id));
 
-    /* CASE 1: INCOMING CALL FROM JIO IMS -> Ring Local Softphone */
-    if (acc_id == g_up_acc_id) {
-        PJ_LOG(3, (THIS_FILE, "[jio-sip] Incoming call from Jio IMS - routing to local softphone"));
+    std::string incoming_uri(ci.local_info.ptr, (size_t)ci.local_info.slen);
+    const bool local_softphone_route =
+        acc_id == g_loc_acc_id &&
+        (incoming_uri.find("sip:softphone@") != std::string::npos ||
+         incoming_uri.find("sips:softphone@") != std::string::npos);
+    const bool have_external_softphone =
+        !g_external_softphone_contact.empty() &&
+        g_external_softphone_expires > std::time(nullptr);
 
-        std::string dest = get_env_def("DEST_TO_LOCAL", "");
-        if (dest.empty()) {
-            if (!g_registered_softphone_contact.empty()) {
-                dest = g_registered_softphone_contact;
+    /* CASE 1: INCOMING CALL FROM JIO IMS -> Ring Local Softphone */
+    if (acc_id == g_up_acc_id || local_softphone_route) {
+        if (local_softphone_route) {
+            PJ_LOG(3, (THIS_FILE, "[jio-sip] Softphone bridge requested by media server"));
+            if (!have_external_softphone) {
+                PJ_LOG(1, (THIS_FILE, "[jio-sip] No registered softphone for bridge request"));
+                pjsua_call_answer(call_id, 480, NULL, NULL);
+                return;
+            }
+        } else {
+            PJ_LOG(3, (THIS_FILE, "[jio-sip] Incoming call from Jio IMS - routing to local softphone"));
+        }
+
+        std::string caller = extract_sip_user(pj_to_string(ci.remote_info));
+        std::string dialed = extract_sip_user(pj_to_string(ci.local_info));
+        bool pre_softphone = false;
+        bool pre_routed = false;
+        if (!local_softphone_route) {
+            pre_routed = query_softphone_route(caller, dialed, pre_softphone);
+        }
+
+        std::string dest;
+        if (local_softphone_route) {
+            dest = g_external_softphone_contact;
+        } else if (pre_routed) {
+            if (pre_softphone) {
+                if (!have_external_softphone) {
+                    PJ_LOG(1, (THIS_FILE, "[jio-sip] Pre-route selected softphone but none is registered"));
+                    pjsua_call_answer(call_id, 480, NULL, NULL);
+                    return;
+                }
+                dest = g_external_softphone_contact;
+                PJ_LOG(3, (THIS_FILE, "[jio-sip] Pre-route: ringing softphone"));
             } else {
-                dest = "sip:100@127.0.0.1:5060";
+                dest = get_env_def("DEST_TO_MEDIA", "");
+                if (dest.empty()) dest = "sip:vani@127.0.0.1:5070";
+                PJ_LOG(3, (THIS_FILE, "[jio-sip] Pre-route: using media server"));
+            }
+        } else {
+            dest = get_env_def("DEST_TO_LOCAL", "");
+            if (dest == "softphone") {
+                if (!have_external_softphone) {
+                    PJ_LOG(1, (THIS_FILE, "[jio-sip] Softphone fallback requested but no softphone is registered"));
+                    pjsua_call_answer(call_id, 480, NULL, NULL);
+                    return;
+                }
+                dest = g_external_softphone_contact;
+            }
+            if (dest.empty()) {
+                if (!g_registered_softphone_contact.empty()) {
+                    dest = g_registered_softphone_contact;
+                } else {
+                    dest = "sip:100@127.0.0.1:5060";
+                }
             }
         }
 
@@ -803,27 +963,35 @@ static void on_incoming_call(pjsua_acc_id acc_id, pjsua_call_id call_id,
         pjsua_call_id out_id;
 
         /* Forward the real PSTN caller to the local softphone / SIP bridge. */
-        std::string caller = extract_sip_user(pj_to_string(ci.remote_info));
         pjsua_msg_data msg_data;
         pjsua_msg_data_init(&msg_data);
         pj_pool_t *hdr_pool = nullptr;
-        if (!caller.empty()) {
+        if (!caller.empty() || have_external_softphone) {
             hdr_pool = pjsua_pool_create("caller_hdr", 1024, 1024);
             if (hdr_pool) {
-                pj_str_t h_caller = pj_str((char*)"X-Jio-Caller-ID");
-                pj_str_t v_caller = pj_str((char*)caller.c_str());
-                pj_list_insert_before(
-                    &msg_data.hdr_list,
-                    pjsip_generic_string_hdr_create(hdr_pool, &h_caller, &v_caller));
+                if (!caller.empty()) {
+                    pj_str_t h_caller = pj_str((char*)"X-Jio-Caller-ID");
+                    pj_str_t v_caller = pj_str((char*)caller.c_str());
+                    pj_list_insert_before(
+                        &msg_data.hdr_list,
+                        pjsip_generic_string_hdr_create(hdr_pool, &h_caller, &v_caller));
 
-                std::string realm = get_env_def("SIP_REALM", "br.wln.ims.jio.com");
-                std::string pai = "<sip:" + caller + "@" + realm + ">";
-                pj_str_t h_pai = pj_str((char*)"P-Asserted-Identity");
-                pj_str_t v_pai = pj_str((char*)pai.c_str());
-                pj_list_insert_before(
-                    &msg_data.hdr_list,
-                    pjsip_generic_string_hdr_create(hdr_pool, &h_pai, &v_pai));
-                PJ_LOG(3, (THIS_FILE, "Forwarding caller id %s to local softphone", caller.c_str()));
+                    std::string realm = get_env_def("SIP_REALM", "br.wln.ims.jio.com");
+                    std::string pai = "<sip:" + caller + "@" + realm + ">";
+                    pj_str_t h_pai = pj_str((char*)"P-Asserted-Identity");
+                    pj_str_t v_pai = pj_str((char*)pai.c_str());
+                    pj_list_insert_before(
+                        &msg_data.hdr_list,
+                        pjsip_generic_string_hdr_create(hdr_pool, &h_pai, &v_pai));
+                    PJ_LOG(3, (THIS_FILE, "Forwarding caller id %s to local softphone", caller.c_str()));
+                }
+                if (have_external_softphone && !local_softphone_route) {
+                    pj_str_t h_softphone = pj_str((char*)"X-Vani-Softphone-Contact");
+                    pj_str_t v_softphone = pj_str((char*)g_external_softphone_contact.c_str());
+                    pj_list_insert_before(
+                        &msg_data.hdr_list,
+                        pjsip_generic_string_hdr_create(hdr_pool, &h_softphone, &v_softphone));
+                }
             }
         }
 

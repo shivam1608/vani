@@ -323,7 +323,7 @@ export type NetworkInfo = {
 
 export type RoutingDirection = 'inbound' | 'outbound'
 export type RouteMatchMode = 'any' | 'exact' | 'prefix' | 'regex'
-export type RouteAction = 'fallback' | 'stream' | 'twiml_url' | 'inline_twiml' | 'forward' | 'reject'
+export type RouteAction = 'fallback' | 'stream' | 'twiml_url' | 'inline_twiml' | 'forward' | 'softphone' | 'reject'
 
 export type RoutingRule = {
   id: number
@@ -346,7 +346,7 @@ export type RoutingRule = {
 }
 
 export type RoutingDefault = {
-  action: 'pass' | 'stream' | 'twiml_url'
+  action: 'pass' | 'stream' | 'twiml_url' | 'softphone'
   url: string
   stream: string
 }

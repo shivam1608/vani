@@ -99,6 +99,31 @@ func (r *RTP) SetRemote(ip string, port int, payloadType, dtmfType uint8) error 
 	return nil
 }
 
+// learnRemote follows the actual RTP source. Softphones behind NAT often
+// advertise a private address in SDP while sending media from a public or
+// tailnet address. Switching to the observed source keeps the return path
+// usable without requiring ICE.
+func (r *RTP) learnRemote(src *net.UDPAddr) {
+	if src == nil || src.IP == nil || src.IP.IsUnspecified() || src.Port <= 0 {
+		return
+	}
+	r.remoteMu.Lock()
+	defer r.remoteMu.Unlock()
+	if r.remote == nil {
+		r.remote = &net.UDPAddr{IP: append(net.IP(nil), src.IP...), Port: src.Port, Zone: src.Zone}
+		return
+	}
+	if r.remote.IP.Equal(src.IP) {
+		if r.remote.Port != src.Port {
+			r.remote.Port = src.Port
+		}
+		return
+	}
+	if r.remote.IP.IsPrivate() || r.remote.IP.IsLoopback() || r.remote.IP.IsUnspecified() {
+		r.remote = &net.UDPAddr{IP: append(net.IP(nil), src.IP...), Port: src.Port, Zone: src.Zone}
+	}
+}
+
 func (r *RTP) SetCallbacks(onPayload func(uint8, []byte), onDTMF func(string)) {
 	r.onPayload = onPayload
 	r.onDTMF = onDTMF
@@ -121,7 +146,7 @@ func (r *RTP) Close() {
 func (r *RTP) readLoop() {
 	buf := make([]byte, 2048)
 	for {
-		n, _, err := r.conn.ReadFromUDP(buf)
+		n, src, err := r.conn.ReadFromUDP(buf)
 		if err != nil {
 			select {
 			case <-r.stop:
@@ -157,6 +182,7 @@ func (r *RTP) readLoop() {
 			continue
 		}
 		payload := buf[offset:n]
+		r.learnRemote(src)
 
 		r.remoteMu.RLock()
 		dtmfType := r.dtmfType

@@ -358,7 +358,7 @@ func (s *Server) handleInvite(req *sip.Request, tx sip.ServerTransaction) {
 			info.From = user
 		}
 	}
-	for _, name := range []string{"X-Jio-Caller-ID", "P-Asserted-Identity", "Remote-Party-ID", "User-Agent"} {
+	for _, name := range []string{"X-Jio-Caller-ID", "P-Asserted-Identity", "Remote-Party-ID", "User-Agent", "X-Vani-Softphone-Contact"} {
 		if h := req.GetHeader(name); h != nil {
 			info.Headers[name] = h.Value()
 		}

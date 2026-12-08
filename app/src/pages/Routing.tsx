@@ -66,6 +66,7 @@ const actionLabels: Record<RouteAction, string> = {
   twiml_url: 'Fetch TwiML URL',
   inline_twiml: 'Inline TwiML',
   forward: 'Forward to SIP URI',
+  softphone: 'Ring softphone',
   reject: 'Reject call',
 }
 
@@ -125,6 +126,8 @@ function actionSummary(rule: RoutingRule) {
       return 'Inline TwiML'
     case 'forward':
       return `Forward ${rule.sip_uri}`
+    case 'softphone':
+      return 'Ring softphone'
     case 'reject':
       return `Reject (${rule.reject_reason || 'rejected'})`
     default:
@@ -138,6 +141,8 @@ function defaultActionSummary(value: RoutingDefault) {
       return `Stream ${value.stream}`
     case 'twiml_url':
       return `TwiML URL ${value.url}`
+    case 'softphone':
+      return 'Ring softphone'
     default:
       return 'Pass (no routing)'
   }
@@ -488,6 +493,9 @@ export default function Routing({ direction }: { direction: RoutingDirection }) 
                 <option value="pass">Pass (no routing)</option>
                 <option value="twiml_url">Fetch TwiML URL</option>
                 <option value="stream">Connect media stream</option>
+                {direction === 'inbound' ? (
+                  <option value="softphone">Ring softphone</option>
+                ) : null}
               </select>
             </Field>
             {defaultAction === 'twiml_url' ? (
@@ -509,6 +517,12 @@ export default function Routing({ direction }: { direction: RoutingDirection }) 
               </Field>
             ) : null}
           </div>
+          {defaultAction === 'softphone' ? (
+            <p className="text-secondary small">
+              Rings the currently registered softphone when no rule matches. No TwiML or media
+              stream is started.
+            </p>
+          ) : null}
           <div className="form-actions">
             <Button
               type="submit"
@@ -756,7 +770,11 @@ export default function Routing({ direction }: { direction: RoutingDirection }) 
                 }
               >
                 {(Object.keys(actionLabels) as RouteAction[])
-                  .filter((action) => action !== 'forward' || direction === 'inbound')
+                  .filter(
+                    (action) =>
+                      (action !== 'forward' && action !== 'softphone') ||
+                      direction === 'inbound',
+                  )
                   .map((action) => (
                     <option value={action} key={action}>
                       {actionLabels[action]}
@@ -813,6 +831,12 @@ export default function Routing({ direction }: { direction: RoutingDirection }) 
                   placeholder="rejected"
                 />
               </Field>
+            ) : null}
+            {draft.action === 'softphone' ? (
+              <p className="text-secondary small">
+                Rings the currently registered softphone and bridges the call audio. No TwiML or
+                media stream is started.
+              </p>
             ) : null}
             {draft.action === 'fallback' ? (
               <p className="text-secondary small">

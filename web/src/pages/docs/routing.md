@@ -22,6 +22,7 @@ The fallback for each direction can be:
 - **Pass** — no routing override.
 - **TwiML URL** — fetch a TwiML document.
 - **Media stream** — connect a WebSocket media stream.
+- **Ring softphone** — inbound only; ring the currently registered softphone when no rule matches.
 
 For inbound calls, Pass with no fallback answers with silence. For outbound calls, Pass uses the
 call's own `Twiml` / `Url` / `StreamUrl`, then the configured fallback.
@@ -51,6 +52,7 @@ them.
 | Fetch TwiML URL | POST call parameters and execute the returned TwiML. |
 | Inline TwiML | Execute the TwiML stored in the rule. |
 | Forward to SIP URI | Dial a SIP server and bridge the inbound call audio. Inbound only; UDP and unauthenticated INVITEs. |
+| Ring softphone | Ring the currently registered softphone and bridge the call audio. No TwiML or media stream is started. Inbound only. |
 | Reject call | Reject inbound calls or block outbound calls before dialing. |
 
 ## Outbound precedence

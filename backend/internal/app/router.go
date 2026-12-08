@@ -19,6 +19,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": Version})
 	})
+	mux.HandleFunc("POST /api/internal/route", a.handleInternalRoute)
 	mux.HandleFunc("GET /api/setup/state", a.handleSetupState)
 	mux.HandleFunc("POST /api/setup/admin", a.handleSetupAdmin)
 	mux.HandleFunc("POST /api/setup/otp/request", a.requireSetupOrAdmin(a.handleSetupOTPRequest))

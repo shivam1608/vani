@@ -166,6 +166,11 @@ func (a *App) reconcile(ctx context.Context) {
 		a.logf("build SIP config: %v", err)
 		return
 	}
+	env["DEST_TO_MEDIA"] = a.mediaURI()
+	env["VANI_ROUTE_URL"] = a.routeURL()
+	if a.inboundSoftphoneDirect() {
+		env["DEST_TO_LOCAL"] = "softphone"
+	}
 	hash := envHash(env)
 
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -300,6 +305,14 @@ func (a *App) mediaURI() string {
 		port = p
 	}
 	return "sip:" + a.cfg.ContactUser + "@" + a.cfg.MediaAdvertise + ":" + port
+}
+
+func (a *App) routeURL() string {
+	port := "8080"
+	if _, p, err := net.SplitHostPort(a.cfg.Addr); err == nil && p != "" {
+		port = p
+	}
+	return "http://127.0.0.1:" + port + "/api/internal/route"
 }
 
 func (a *App) mediaStatus() map[string]any {

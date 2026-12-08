@@ -114,9 +114,14 @@ func (a *App) resolveInboundRoute(ctx context.Context, rec *store.Call) *media.T
 			return tw
 		case "forward":
 			return &media.TwiML{Forward: &media.Forward{URI: route.SIPURI}}
+		case "softphone":
+			return a.softphoneTwiML(rec)
 		}
 	}
 
+	if a.routingDefault(routingInbound).Action == "softphone" {
+		return a.softphoneTwiML(rec)
+	}
 	if endpoint := a.inboundURL(); endpoint != "" {
 		tw, _, err := media.FetchTwiML(ctx, a.httpClient, endpoint, http.MethodPost, a.twilioParams(rec))
 		if err != nil {
@@ -132,6 +137,29 @@ func (a *App) resolveInboundRoute(ctx context.Context, rec *store.Call) *media.T
 	}
 	a.logf("inbound call %s has no TwiML URL or stream configured; answering with silence", rec.SID)
 	return nil
+}
+
+func (a *App) softphoneTwiML(rec *store.Call) *media.TwiML {
+	if a.externalSoftphoneContact(rec) == "" {
+		a.logf("inbound call %s needs the softphone fallback but no softphone is registered", rec.SID)
+		return &media.TwiML{Reject: "softphone unavailable"}
+	}
+	return &media.TwiML{Forward: &media.Forward{URI: a.softphoneBridgeURI()}}
+}
+
+func (a *App) externalSoftphoneContact(rec *store.Call) string {
+	if headers, ok := rec.Metadata["headers"].(map[string]string); ok {
+		return strings.TrimSpace(headers["X-Vani-Softphone-Contact"])
+	}
+	return ""
+}
+
+func (a *App) softphoneBridgeURI() string {
+	addr := strings.TrimSpace(a.cfg.SIPAddr)
+	if addr == "" {
+		addr = "127.0.0.1:5061"
+	}
+	return "sip:softphone@" + addr
 }
 
 func (a *App) handleAnswered(call *media.Call) {

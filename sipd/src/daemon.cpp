@@ -119,7 +119,7 @@ bool base64_decode(const std::string &in, std::string &out) {
 
 /* Runtime config keys the backend is allowed to push. */
 bool allowed_config_key(const std::string &key) {
-    static const std::array<const char *, 26> keys = {{
+    static const std::array<const char *, 28> keys = {{
         "PUBLIC_ID",
         "SIP_AUTH_USER",
         "SIP_PASSWORD",
@@ -145,6 +145,8 @@ bool allowed_config_key(const std::string &key) {
         "LOG_LEVEL",
         "DEST_TO_UPSTREAM_TMPL",
         "DEST_TO_LOCAL",
+        "DEST_TO_MEDIA",
+        "VANI_ROUTE_URL",
         "ENABLE_IDENTITY_HDRS",
     }};
     return std::find_if(keys.begin(), keys.end(), [&](const char *candidate) {
@@ -160,7 +162,8 @@ void clear_engine_env() {
         "USER_AGENT", "LOCAL_PORT", "LOCAL_BIND", "LOCAL_USER", "LOCAL_PASSWORD",
         "LOCAL_REALM", "UP_REG_URI", "UP_PROXY", "UP_REG_EXPIRES",
         "UP_REG_CONTACT_URI_PARAMS", "KEEPALIVE", "LOG_LEVEL",
-        "DEST_TO_UPSTREAM_TMPL", "DEST_TO_LOCAL", "ENABLE_IDENTITY_HDRS",
+        "DEST_TO_UPSTREAM_TMPL", "DEST_TO_LOCAL", "DEST_TO_MEDIA", "VANI_ROUTE_URL",
+        "ENABLE_IDENTITY_HDRS",
         "B2BUA_ENV_FILE",
     };
     for (const char *key : keys) ::unsetenv(key);

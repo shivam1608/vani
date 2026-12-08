@@ -21,6 +21,7 @@ const (
 	settingLocalPassword     = "sip.local_password"
 	settingInboundURL        = "inbound.twiml_url"
 	settingInboundStream     = "inbound.stream_url"
+	settingInboundSoftphone  = "routing.inbound.softphone"
 	settingOutboundURL       = "outbound.twiml_url"
 	settingOutboundStreamURL = "outbound.stream_url"
 	settingPublicBaseURL     = "runtime.public_base_url"
@@ -201,6 +202,7 @@ func (a *App) setBridgeSettings(inboundURL, inboundStream, outboundURL, outbound
 	for key, value := range map[string]string{
 		settingInboundURL:        strings.TrimSpace(inboundURL),
 		settingInboundStream:     strings.TrimSpace(inboundStream),
+		settingInboundSoftphone:  "",
 		settingOutboundURL:       strings.TrimSpace(outboundURL),
 		settingOutboundStreamURL: strings.TrimSpace(outboundStream),
 	} {

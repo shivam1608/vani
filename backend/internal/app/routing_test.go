@@ -1,7 +1,10 @@
 package app
 
 import (
+	"context"
+	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/shivam1608/vani/backend/internal/secret"
@@ -133,6 +136,15 @@ func TestRoutingDefaultMigration(t *testing.T) {
 	if got.Action != "stream" || got.Stream != "wss://example.test/stream" || got.URL != "" {
 		t.Fatalf("default = %#v, want stream only", got)
 	}
+	if err := a.setRoutingDefault(routingInbound, "softphone", "", ""); err != nil {
+		t.Fatalf("set softphone fallback: %v", err)
+	}
+	if got := a.routingDefault(routingInbound); got.Action != "softphone" {
+		t.Fatalf("default = %#v, want softphone", got)
+	}
+	if err := a.setRoutingDefault(routingOutbound, "softphone", "", ""); err == nil {
+		t.Fatal("expected outbound softphone fallback to be rejected")
+	}
 }
 
 func TestForwardRuleValidation(t *testing.T) {
@@ -164,6 +176,152 @@ func TestForwardRuleValidation(t *testing.T) {
 	}
 	if err := validateRoute(bad); err == nil {
 		t.Fatal("expected invalid SIP URI to be rejected")
+	}
+}
+
+func TestInboundSoftphoneDirect(t *testing.T) {
+	a := testApp(t)
+	if a.inboundSoftphoneDirect() {
+		t.Fatal("softphone direct routing should be off by default")
+	}
+	if err := a.setRoutingDefault(routingInbound, "softphone", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if a.inboundSoftphoneDirect() {
+		t.Fatal("softphone direct routing should require routing to be enabled")
+	}
+	if err := a.setRoutingBypass(routingInbound, false); err != nil {
+		t.Fatal(err)
+	}
+	if !a.inboundSoftphoneDirect() {
+		t.Fatal("softphone direct routing should be on with the softphone fallback")
+	}
+	rule := &store.Route{
+		Direction: routingInbound,
+		Name:      "Rule",
+		Enabled:   true,
+		Action:    "reject",
+	}
+	if err := a.store.CreateRoute(rule); err != nil {
+		t.Fatal(err)
+	}
+	if a.inboundSoftphoneDirect() {
+		t.Fatal("softphone direct routing should be off when rules exist")
+	}
+	if err := a.store.DeleteRoute(routingInbound, rule.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !a.inboundSoftphoneDirect() {
+		t.Fatal("softphone direct routing should return when the last rule is deleted")
+	}
+}
+
+func TestInternalRouteDecision(t *testing.T) {
+	a := testApp(t)
+	if err := a.setRoutingBypass(routingInbound, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.setRoutingDefault(routingInbound, "softphone", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	call := func() string {
+		req := httptest.NewRequest("POST", "/api/internal/route",
+			strings.NewReader(`{"from":"+919876543210","to":"+915223569008"}`))
+		req.RemoteAddr = "127.0.0.1:12345"
+		rec := httptest.NewRecorder()
+		a.handleInternalRoute(rec, req)
+		return rec.Body.String()
+	}
+	if body := call(); !strings.Contains(body, `"action":"softphone"`) {
+		t.Fatalf("fallback route = %s, want softphone", body)
+	}
+
+	rule := &store.Route{
+		Direction: routingInbound,
+		Name:      "Reject first",
+		Enabled:   true,
+		Action:    "reject",
+	}
+	if err := a.store.CreateRoute(rule); err != nil {
+		t.Fatal(err)
+	}
+	if body := call(); !strings.Contains(body, `"action":"media"`) {
+		t.Fatalf("reject rule route = %s, want media", body)
+	}
+	if err := a.store.DeleteRoute(routingInbound, rule.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	softphoneRule := &store.Route{
+		Direction: routingInbound,
+		Name:      "Ring softphone",
+		Enabled:   true,
+		Action:    "softphone",
+	}
+	if err := a.store.CreateRoute(softphoneRule); err != nil {
+		t.Fatal(err)
+	}
+	if body := call(); !strings.Contains(body, `"action":"softphone"`) {
+		t.Fatalf("softphone rule route = %s, want softphone", body)
+	}
+
+	remote := httptest.NewRequest("POST", "/api/internal/route", strings.NewReader(`{}`))
+	remote.RemoteAddr = "192.0.2.10:12345"
+	rec := httptest.NewRecorder()
+	a.handleInternalRoute(rec, remote)
+	if rec.Code != 403 {
+		t.Fatalf("non-loopback status = %d, want 403", rec.Code)
+	}
+}
+
+func TestSoftphoneRuleValidation(t *testing.T) {
+	valid := &store.Route{
+		Direction: routingInbound,
+		Name:      "Ring desk phone",
+		Action:    "softphone",
+	}
+	if err := validateRoute(valid); err != nil {
+		t.Fatalf("valid softphone rule: %v", err)
+	}
+
+	outbound := &store.Route{
+		Direction: routingOutbound,
+		Name:      "Outbound softphone",
+		Action:    "softphone",
+	}
+	if err := validateRoute(outbound); err == nil {
+		t.Fatal("expected outbound softphone rule to be rejected")
+	}
+}
+
+func TestSoftphoneRouteUsesRegisteredContact(t *testing.T) {
+	a := testApp(t)
+	if err := a.setRoutingBypass(routingInbound, false); err != nil {
+		t.Fatal(err)
+	}
+	route := &store.Route{
+		Direction: routingInbound,
+		Name:      "Ring desk phone",
+		Enabled:   true,
+		Action:    "softphone",
+	}
+	if err := a.store.CreateRoute(route); err != nil {
+		t.Fatal(err)
+	}
+
+	const contact = "sip:1001@100.72.204.113:57992;transport=UDP"
+	rec := &store.Call{
+		SID:      "CA00000000000000000000000000000001",
+		From:     "+919876543210",
+		To:       "+919876543211",
+		Metadata: map[string]any{"headers": map[string]string{"X-Vani-Softphone-Contact": contact}},
+	}
+	tw := a.resolveInboundRoute(context.Background(), rec)
+	if tw == nil || tw.Forward == nil {
+		t.Fatalf("softphone route returned %#v, want forward", tw)
+	}
+	if tw.Forward.URI != "sip:softphone@127.0.0.1:5061" {
+		t.Fatalf("forward URI = %q, want engine softphone bridge", tw.Forward.URI)
 	}
 }
 

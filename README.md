@@ -216,7 +216,8 @@ fallback action and an ordered list of rules.
 - Rules match the caller number, the dialed number, or both, using exact, prefix, or regex matching.
 - The first enabled match wins.
 - Actions: use the fallback, connect a media stream, fetch a TwiML URL, execute inline TwiML,
-  forward an inbound call to another SIP server, or reject the call.
+  forward an inbound call to another SIP server, ring the registered softphone, or reject the call.
+- The inbound fallback can also ring the registered softphone when no rule matches.
 - Explicit `Twiml`, `Url`, or `StreamUrl` instructions on an outbound API call always take priority
   over routing rules.
 
