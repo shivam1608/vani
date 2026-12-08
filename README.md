@@ -29,9 +29,9 @@ Vani turns a single JioFiber line into a programmable SIP/voice endpoint:
 
 - One-time OTP provisioning against the Jio router, owned by the backend.
 - A native `jio-sipd` B2BUA (pjsua) for Jio IMS registration, AMR/AMR-WB, and SIP bridging.
-- A Go control plane with encrypted credentials, a call/media engine, Twilio-style REST APIs, webhooks, and a React dashboard.
-- A standalone Astro landing page and API reference site in `web/`, built for static hosting and SEO.
+- Route inbound calls to a softphone, TwiML/IVR, a media stream, another SIP URI, or reject them.
 - A single `docker compose up` deployment on the JioFiber LAN.
+- Example: calls from numbers starting with `91` ring the softphone; everyone else goes to an IVR or agent.
 
 ## Why?
 
