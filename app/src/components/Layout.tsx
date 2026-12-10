@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
+  Bot,
   KeyRound,
   LayoutDashboard,
   LogOut,
@@ -11,6 +12,7 @@ import {
   PhoneOutgoing,
   ScrollText,
   Settings,
+  Smartphone,
   X,
 } from 'lucide-react'
 import { api, Overview } from '../api'
@@ -37,6 +39,8 @@ const groups = [
     label: 'Platform',
     items: [
       { to: '/network', label: 'Network', icon: Network },
+      { to: '/softphone', label: 'Softphone', icon: Smartphone },
+      { to: '/mcp', label: 'MCP', icon: Bot },
       { to: '/keys', label: 'API keys', icon: KeyRound },
       { to: '/logs', label: 'Logs', icon: ScrollText },
     ],

@@ -9,6 +9,8 @@ import Setup from './pages/Setup'
 import Overview from './pages/Overview'
 import Calls from './pages/Calls'
 import Network from './pages/Network'
+import Softphone from './pages/Softphone'
+import Mcp from './pages/Mcp'
 import ApiKeys from './pages/ApiKeys'
 import SettingsPage from './pages/Settings'
 import Logs from './pages/Logs'
@@ -79,6 +81,8 @@ export default function App() {
         <Route path="inbound" element={<Routing direction="inbound" />} />
         <Route path="outbound" element={<Routing direction="outbound" />} />
         <Route path="network" element={<Network />} />
+        <Route path="softphone" element={<Softphone />} />
+        <Route path="mcp" element={<Mcp />} />
         <Route path="keys" element={<ApiKeys />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="logs" element={<Logs />} />
