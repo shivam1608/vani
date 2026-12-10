@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { BookOpen, Eye, EyeOff, KeyRound, Plus, ShieldCheck, Trash2 } from 'lucide-react'
-import { Account, api, APIKey, del, formatDate, post } from '../api'
+import { BookOpen, Eye, EyeOff, KeyRound, Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-react'
+import { Account, api, APIKey, del, formatDate, post, put } from '../api'
 import {
   Button,
   ConfirmDialog,
@@ -13,6 +13,20 @@ import {
   Pill,
 } from '../components/ui'
 
+const scopeOptions = [
+  { id: 'api', label: 'REST API', hint: 'Twilio-compatible calls and account endpoints.' },
+  { id: 'mcp', label: 'MCP', hint: 'MCP read tools and call inspection.' },
+  {
+    id: 'control',
+    label: 'Control',
+    hint: 'Call control and routing writes. Enables MCP automatically.',
+  },
+]
+
+function scopeLabel(scope: string) {
+  return scopeOptions.find((option) => option.id === scope)?.label || scope
+}
+
 export default function ApiKeys() {
   const [account, setAccount] = useState<Account | null>(null)
   const [keys, setKeys] = useState<APIKey[]>([])
@@ -21,9 +35,15 @@ export default function ApiKeys() {
   const [showToken, setShowToken] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
   const [createLabel, setCreateLabel] = useState('')
+  const [createScopes, setCreateScopes] = useState<string[]>(['api'])
   const [createError, setCreateError] = useState('')
   const [createBusy, setCreateBusy] = useState(false)
-  const [newKey, setNewKey] = useState<{ sid: string; secret: string; label: string } | null>(null)
+  const [newKey, setNewKey] = useState<{ sid: string; secret: string; label: string; scopes: string[] } | null>(null)
+  const [editKey, setEditKey] = useState<APIKey | null>(null)
+  const [editLabel, setEditLabel] = useState('')
+  const [editScopes, setEditScopes] = useState<string[]>([])
+  const [editError, setEditError] = useState('')
+  const [editBusy, setEditBusy] = useState(false)
   const [revokeSID, setRevokeSID] = useState('')
   const [revokeBusy, setRevokeBusy] = useState(false)
 
@@ -50,12 +70,14 @@ export default function ApiKeys() {
     setCreateBusy(true)
     setCreateError('')
     try {
-      const created = await post<{ sid: string; secret: string; label: string }>('/api/keys', {
+      const created = await post<{ sid: string; secret: string; label: string; scopes: string[] }>('/api/keys', {
         label: createLabel || 'API key',
+        scopes: createScopes,
       })
       setNewKey(created)
       setCreateOpen(false)
       setCreateLabel('')
+      setCreateScopes(['api'])
       setNotice('')
       await load()
     } catch (err: any) {
@@ -63,6 +85,45 @@ export default function ApiKeys() {
     } finally {
       setCreateBusy(false)
     }
+  }
+
+  const openEdit = (key: APIKey) => {
+    setEditKey(key)
+    setEditLabel(key.label)
+    setEditScopes(key.scopes?.length ? key.scopes : ['api'])
+    setEditError('')
+  }
+
+  const updateKey = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!editKey) return
+    setEditBusy(true)
+    setEditError('')
+    try {
+      await put(`/api/keys/${editKey.sid}`, {
+        label: editLabel || 'API key',
+        scopes: editScopes,
+      })
+      setEditKey(null)
+      setNotice('API key scopes updated.')
+      await load()
+    } catch (err: any) {
+      setEditError(err.message || 'Could not update the API key')
+    } finally {
+      setEditBusy(false)
+    }
+  }
+
+  const toggleScope = (
+    scope: string,
+    checked: boolean,
+    scopes: string[],
+    setScopes: (value: string[]) => void,
+  ) => {
+    let next = checked ? [...scopes, scope] : scopes.filter((item) => item !== scope)
+    if (scope === 'control' && checked && !next.includes('mcp')) next = [...next, 'mcp']
+    if (scope === 'mcp' && !checked) next = next.filter((item) => item !== 'control')
+    setScopes(Array.from(new Set(next)))
   }
 
   const revoke = async () => {
@@ -138,6 +199,13 @@ export default function ApiKeys() {
               <span className="text-secondary">Secret</span>
               <code>{newKey.secret}</code>
               <CopyButton value={newKey.secret} label="Copy" />
+            </div>
+            <div className="row-8" style={{ marginTop: 8 }}>
+              {newKey.scopes?.map((scope) => (
+                <Pill key={scope} tone="neutral">
+                  {scopeLabel(scope)}
+                </Pill>
+              ))}
             </div>
           </div>
           <button type="button" className="link-btn" onClick={() => setNewKey(null)}>
@@ -273,6 +341,7 @@ export default function ApiKeys() {
                 <tr>
                   <th>Label</th>
                   <th>SID</th>
+                  <th>Scopes</th>
                   <th>Created</th>
                   <th>Last used</th>
                   <th>Status</th>
@@ -284,6 +353,15 @@ export default function ApiKeys() {
                   <tr key={key.sid}>
                     <td className="cell-primary">{key.label}</td>
                     <td className="cell-mono">{key.sid}</td>
+                    <td>
+                      <div className="row-8 wrap">
+                        {(key.scopes?.length ? key.scopes : ['api']).map((scope) => (
+                          <Pill key={scope} tone="neutral">
+                            {scopeLabel(scope)}
+                          </Pill>
+                        ))}
+                      </div>
+                    </td>
                     <td className="muted">{formatDate(key.date_created)}</td>
                     <td className="muted">
                       {key.last_used_at ? formatDate(key.last_used_at) : 'Never'}
@@ -295,14 +373,20 @@ export default function ApiKeys() {
                     </td>
                     <td className="right">
                       {!key.revoked ? (
-                        <button
-                          type="button"
-                          className="link-btn danger"
-                          onClick={() => setRevokeSID(key.sid)}
-                        >
-                          <Trash2 size={13} />
-                          Revoke
-                        </button>
+                        <div className="row-8">
+                          <button type="button" className="link-btn" onClick={() => openEdit(key)}>
+                            <Pencil size={13} />
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="link-btn danger"
+                            onClick={() => setRevokeSID(key.sid)}
+                          >
+                            <Trash2 size={13} />
+                            Revoke
+                          </button>
+                        </div>
                       ) : null}
                     </td>
                   </tr>
@@ -319,6 +403,13 @@ export default function ApiKeys() {
                     </Pill>
                   </div>
                   <div className="mono small key-mobile-sid">{key.sid}</div>
+                  <div className="row-8 wrap">
+                    {(key.scopes?.length ? key.scopes : ['api']).map((scope) => (
+                      <Pill key={scope} tone="neutral">
+                        {scopeLabel(scope)}
+                      </Pill>
+                    ))}
+                  </div>
                   <div className="row-8 between">
                     <span className="muted small">
                       Created {formatDate(key.date_created)}
@@ -327,13 +418,18 @@ export default function ApiKeys() {
                         : ' · never used'}
                     </span>
                     {!key.revoked ? (
-                      <button
-                        type="button"
-                        className="link-btn danger"
-                        onClick={() => setRevokeSID(key.sid)}
-                      >
-                        Revoke
-                      </button>
+                      <div className="row-8">
+                        <button type="button" className="link-btn" onClick={() => openEdit(key)}>
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="link-btn danger"
+                          onClick={() => setRevokeSID(key.sid)}
+                        >
+                          Revoke
+                        </button>
+                      </div>
                     ) : null}
                   </div>
                 </div>
@@ -380,12 +476,90 @@ export default function ApiKeys() {
               autoFocus
             />
           </Field>
+          <Field label="Scopes" hint="Control enables call and routing writes, and includes MCP.">
+            <div className="stack-8">
+              {scopeOptions.map((option) => (
+                <label className="checkbox" key={option.id}>
+                  <input
+                    type="checkbox"
+                    checked={createScopes.includes(option.id)}
+                    onChange={(event) =>
+                      toggleScope(option.id, event.target.checked, createScopes, setCreateScopes)
+                    }
+                  />
+                  <span>
+                    <strong>{option.label}</strong>
+                    <span className="muted small"> — {option.hint}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </Field>
           <div className="subtle-panel row-8">
             <ShieldCheck size={16} className="text-secondary" />
             <span className="small text-secondary">
               The secret is shown once. Store it in your application’s secret manager.
             </span>
           </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(editKey)}
+        onClose={() => {
+          setEditKey(null)
+          setEditError('')
+        }}
+        title="Edit API key scopes"
+        description="Update the label or scopes without rotating the secret."
+        size="sm"
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setEditKey(null)
+                setEditError('')
+              }}
+              disabled={editBusy}
+            >
+              Cancel
+            </Button>
+            <Button variant="primary" type="submit" form="edit-key-form" loading={editBusy}>
+              {editBusy ? 'Saving…' : 'Save changes'}
+            </Button>
+          </>
+        }
+      >
+        <form id="edit-key-form" className="stack-16" onSubmit={updateKey}>
+          {editError ? <Notice tone="danger">{editError}</Notice> : null}
+          <Field label="Label">
+            <input
+              value={editLabel}
+              onChange={(event) => setEditLabel(event.target.value)}
+              placeholder="API key"
+              autoFocus
+            />
+          </Field>
+          <Field label="Scopes" hint="Control enables call and routing writes, and includes MCP.">
+            <div className="stack-8">
+              {scopeOptions.map((option) => (
+                <label className="checkbox" key={option.id}>
+                  <input
+                    type="checkbox"
+                    checked={editScopes.includes(option.id)}
+                    onChange={(event) =>
+                      toggleScope(option.id, event.target.checked, editScopes, setEditScopes)
+                    }
+                  />
+                  <span>
+                    <strong>{option.label}</strong>
+                    <span className="muted small"> — {option.hint}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </Field>
         </form>
       </Modal>
 
