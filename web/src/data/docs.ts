@@ -15,6 +15,7 @@ export const docsNav: DocsNavGroup[] = [
       { label: 'Quick start', href: '/docs/' },
       { label: 'REST API', href: '/docs/api/' },
       { label: 'Call routing', href: '/docs/routing/' },
+      { label: 'MCP', href: '/docs/mcp/' },
     ],
   },
   {

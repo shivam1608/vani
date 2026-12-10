@@ -55,7 +55,10 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /api/account", admin(a.handleAccount))
 	mux.HandleFunc("GET /api/keys", admin(a.handleListKeys))
 	mux.HandleFunc("POST /api/keys", admin(a.handleCreateKey))
+	mux.HandleFunc("PUT /api/keys/{sid}", admin(a.handleUpdateKey))
 	mux.HandleFunc("DELETE /api/keys/{sid}", admin(a.handleRevokeKey))
+	mux.HandleFunc("GET /api/mcp/settings", admin(a.handleMCPState))
+	mux.HandleFunc("PUT /api/mcp/settings", admin(a.handleMCPUpdate))
 	mux.HandleFunc("GET /api/calls", admin(a.handleListCalls))
 	mux.HandleFunc("POST /api/calls", admin(a.handleCreateCall))
 	mux.HandleFunc("GET /api/calls/{sid}", admin(a.handleGetCall))
@@ -68,6 +71,7 @@ func (a *App) Handler() http.Handler {
 	tw := twilio.New(a.auth, a, a.store)
 	mux.Handle("/v1/", tw)
 	mux.Handle("/2010-04-01/", tw) // backwards-compatible Twilio date path
+	mux.Handle("/v1/mcp", a.mcpHTTPHandler())
 
 	mux.Handle("/", a.staticHandler())
 	return a.logRequests(mux)

@@ -103,6 +103,9 @@ func (m *Manager) AuthenticateAPI(r *http.Request) (*store.Account, error) {
 		if err != nil || key.RevokedAt != nil {
 			return nil, errors.New("invalid credentials")
 		}
+		if !key.HasScope("api") {
+			return nil, errors.New("key has no api scope")
+		}
 		if !constantTimeEqual(key.SecretHash, secret.HashSecret(password)) {
 			return nil, errors.New("invalid credentials")
 		}

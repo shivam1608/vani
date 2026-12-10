@@ -44,7 +44,7 @@ I'm an engineer, and I was not going to pay for expensive Twilio phone numbers w
 
 ## Upcoming
 
-- [ ] MCP server
+- [x] MCP server
 - [ ] Node.js SDK
 - [ ] Python SDK
 - [ ] Better routing rules
@@ -101,11 +101,11 @@ The first-run wizard asks for:
 
 The dashboard then shows the registration state and the Twilio-compatible Account SID / Auth Token.
 
-> The SIP listener is **loopback-only** until you enable exposure from the Network page. This keeps the bridge private while still letting the internal media pipeline use it.
+> The SIP listener is **loopback-only** until you enable exposure from the Softphone page. This keeps the bridge private while still letting the internal media pipeline use it.
 
 ## Expose SIP to LAN / Tailscale
 
-Go to **Network → SIP listener → Expose to network**.
+Go to **Softphone → Enable softphones over network**.
 
 - Vani generates a local SIP username/password and requires digest auth.
 - The engine binds UDP `5061` on all interfaces.
@@ -124,7 +124,7 @@ Firewall: allow UDP `5061` and the pjsua RTP range (default `4000-4050`) from yo
 
 ## Twilio-compatible API
 
-Use HTTP Basic auth with the **Account SID + Auth Token**, or create an API key (`SK...`) on the API keys page.
+Use HTTP Basic auth with the **Account SID + Auth Token**, or create a scoped API key (`SK...`) on the API keys page. Keys can grant `api`, `mcp`, and `control` access.
 
 Base path: `/v1`
 
@@ -222,6 +222,27 @@ fallback action and an ordered list of rules.
   over routing rules.
 
 See the in-app routing pages for a simulator that shows which rule would match.
+
+## MCP
+
+Vani exposes an API-key-gated **Streamable HTTP** MCP endpoint at `/v1/mcp`. Enable it from **MCP** in the dashboard, create an API key with the `mcp` scope (and `control` for call/routing writes), and configure clients with:
+
+```json
+{
+  "mcpServers": {
+    "vani": {
+      "url": "https://vani.example.com/v1/mcp",
+      "headers": {
+        "Authorization": "Bearer <API_KEY_SECRET>"
+      }
+    }
+  }
+}
+```
+
+Exposed tools cover bridge status, call history, active calls, call creation and updates, hangup, DTMF, recordings, routing rules and rule writes, route testing, and an optional long-poll incoming-call watcher. Every tool can be enabled or disabled individually from the MCP Tools list. The endpoint returns 404 while MCP is disabled.
+
+Scopes: `api` for the Twilio-compatible API, `mcp` for MCP reads, and `control` for call/routing writes.
 
 ## Examples
 

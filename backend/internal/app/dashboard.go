@@ -455,6 +455,24 @@ func (a *App) handleAccount(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func apiKeyPayload(key *store.APIKey) map[string]any {
+	item := map[string]any{
+		"sid":          key.SID,
+		"label":        key.Label,
+		"account_sid":  key.AccountSID,
+		"scopes":       key.Scopes,
+		"date_created": key.CreatedAt.UTC().Format(time.RFC3339),
+		"revoked":      key.RevokedAt != nil,
+	}
+	if key.LastUsedAt != nil {
+		item["last_used_at"] = key.LastUsedAt.UTC().Format(time.RFC3339)
+	}
+	if key.RevokedAt != nil {
+		item["date_revoked"] = key.RevokedAt.UTC().Format(time.RFC3339)
+	}
+	return item
+}
+
 func (a *App) handleListKeys(w http.ResponseWriter, r *http.Request) {
 	account, err := a.ensureAccount()
 	if err != nil {
@@ -467,28 +485,16 @@ func (a *App) handleListKeys(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := make([]map[string]any, 0, len(keys))
-	for _, key := range keys {
-		item := map[string]any{
-			"sid":          key.SID,
-			"label":        key.Label,
-			"account_sid":  key.AccountSID,
-			"date_created": key.CreatedAt.UTC().Format(time.RFC3339),
-			"revoked":      key.RevokedAt != nil,
-		}
-		if key.LastUsedAt != nil {
-			item["last_used_at"] = key.LastUsedAt.UTC().Format(time.RFC3339)
-		}
-		if key.RevokedAt != nil {
-			item["date_revoked"] = key.RevokedAt.UTC().Format(time.RFC3339)
-		}
-		out = append(out, item)
+	for i := range keys {
+		out = append(out, apiKeyPayload(&keys[i]))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"keys": out})
 }
 
 func (a *App) handleCreateKey(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Label string `json:"label"`
+		Label  string   `json:"label"`
+		Scopes []string `json:"scopes"`
 	}
 	if err := readJSON(r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid request body")
@@ -503,18 +509,40 @@ func (a *App) handleCreateKey(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	key, token, err := a.store.CreateAPIKey(account.SID, label)
+	key, token, err := a.store.CreateAPIKey(account.SID, label, body.Scopes)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{
-		"sid":          key.SID,
-		"secret":       token,
-		"label":        key.Label,
-		"account_sid":  key.AccountSID,
-		"date_created": key.CreatedAt.UTC().Format(time.RFC3339),
-	})
+	out := apiKeyPayload(key)
+	out["secret"] = token
+	writeJSON(w, http.StatusCreated, out)
+}
+
+func (a *App) handleUpdateKey(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Label  string   `json:"label"`
+		Scopes []string `json:"scopes"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	account, err := a.ensureAccount()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	label := strings.TrimSpace(body.Label)
+	if label == "" {
+		label = "API key"
+	}
+	key, err := a.store.UpdateAPIKey(account.SID, r.PathValue("sid"), label, body.Scopes)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "API key not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, apiKeyPayload(key))
 }
 
 func (a *App) handleRevokeKey(w http.ResponseWriter, r *http.Request) {

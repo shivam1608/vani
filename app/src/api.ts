@@ -285,10 +285,26 @@ export type APIKey = {
   sid: string
   label: string
   account_sid: string
+  scopes: string[]
   date_created: string
   last_used_at?: string
   revoked: boolean
   date_revoked?: string
+}
+
+export type MCPTool = {
+  name: string
+  title: string
+  description: string
+  read_only: boolean
+  control_only: boolean
+  enabled: boolean
+}
+
+export type MCPState = {
+  enabled: boolean
+  endpoint: string
+  tools: MCPTool[]
 }
 
 export type Settings = {

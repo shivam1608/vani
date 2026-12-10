@@ -45,6 +45,7 @@ type APIKey struct {
 	Label      string
 	SecretHash string
 	SecretEnc  []byte
+	Scopes     []string
 	CreatedAt  time.Time
 	LastUsedAt *time.Time
 	RevokedAt  *time.Time
@@ -161,6 +162,7 @@ CREATE TABLE IF NOT EXISTS api_keys (
   label TEXT NOT NULL,
   secret_hash TEXT NOT NULL,
   secret_enc BLOB NOT NULL,
+  scopes TEXT NOT NULL DEFAULT 'api',
   created_at INTEGER NOT NULL,
   last_used_at INTEGER,
   revoked_at INTEGER
@@ -235,8 +237,10 @@ CREATE INDEX IF NOT EXISTS idx_routes_direction ON routes(direction, priority, i
 	if err != nil {
 		return err
 	}
-	// Additive migration for installs created before SIP forwarding.
+	// Additive migration for installs created before route scopes.
 	_, _ = s.db.Exec(`ALTER TABLE routes ADD COLUMN sip_uri TEXT NOT NULL DEFAULT ''`)
+	// Additive migration for installs created before API key scopes.
+	_, _ = s.db.Exec(`ALTER TABLE api_keys ADD COLUMN scopes TEXT NOT NULL DEFAULT 'api'`)
 	return nil
 }
 
@@ -480,25 +484,88 @@ func (s *Store) UpdateAccountName(sid, name string) error {
 
 /* ----------------------------- api keys ----------------------------- */
 
-func (s *Store) CreateAPIKey(accountSID, label string) (*APIKey, string, error) {
+const apiKeyColumns = `id,sid,account_sid,label,secret_hash,secret_enc,scopes,created_at,last_used_at,revoked_at`
+
+var apiKeyScopeOrder = []string{"api", "mcp", "control"}
+
+func normalizeAPIKeyScopes(scopes []string) []string {
+	allowed := map[string]bool{"api": true, "mcp": true, "control": true}
+	seen := map[string]bool{}
+	for _, scope := range scopes {
+		scope = strings.ToLower(strings.TrimSpace(scope))
+		if allowed[scope] {
+			seen[scope] = true
+		}
+	}
+	if len(seen) == 0 {
+		seen["api"] = true
+	}
+	if seen["control"] {
+		seen["mcp"] = true
+	}
+	out := make([]string, 0, len(seen))
+	for _, scope := range apiKeyScopeOrder {
+		if seen[scope] {
+			out = append(out, scope)
+		}
+	}
+	return out
+}
+
+func apiKeyScopesFromColumn(raw string) []string {
+	return normalizeAPIKeyScopes(strings.Split(raw, ","))
+}
+
+func (k *APIKey) HasScope(scope string) bool {
+	scope = strings.ToLower(strings.TrimSpace(scope))
+	for _, candidate := range k.Scopes {
+		if candidate == scope {
+			return true
+		}
+	}
+	return false
+}
+
+func scanAPIKey(row rowScanner) (*APIKey, error) {
+	var k APIKey
+	var scopes string
+	var created int64
+	var last, revoked sql.NullInt64
+	if err := row.Scan(&k.ID, &k.SID, &k.AccountSID, &k.Label, &k.SecretHash, &k.SecretEnc,
+		&scopes, &created, &last, &revoked); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	k.Scopes = apiKeyScopesFromColumn(scopes)
+	k.CreatedAt = fromUnix(created)
+	k.LastUsedAt = scanNullTime(last)
+	k.RevokedAt = scanNullTime(revoked)
+	return &k, nil
+}
+
+func (s *Store) CreateAPIKey(accountSID, label string, scopes []string) (*APIKey, string, error) {
 	sid := "SK" + secret.RandomHex(16)
 	token := secret.RandomToken(32)
 	enc, err := s.box.EncryptString(token, "apikey:"+sid)
 	if err != nil {
 		return nil, "", err
 	}
-	res, err := s.db.Exec(`INSERT INTO api_keys(sid,account_sid,label,secret_hash,secret_enc,created_at)
-		VALUES(?,?,?,?,?,?)`, sid, accountSID, label, secret.HashSecret(token), enc, now())
+	scopes = normalizeAPIKeyScopes(scopes)
+	res, err := s.db.Exec(`INSERT INTO api_keys(sid,account_sid,label,secret_hash,secret_enc,scopes,created_at)
+		VALUES(?,?,?,?,?,?,?)`, sid, accountSID, label, secret.HashSecret(token), enc,
+		strings.Join(scopes, ","), now())
 	if err != nil {
 		return nil, "", err
 	}
 	id, _ := res.LastInsertId()
 	return &APIKey{ID: id, SID: sid, AccountSID: accountSID, Label: label,
-		SecretHash: secret.HashSecret(token), SecretEnc: enc, CreatedAt: time.Now()}, token, nil
+		SecretHash: secret.HashSecret(token), SecretEnc: enc, Scopes: scopes, CreatedAt: time.Now()}, token, nil
 }
 
 func (s *Store) ListAPIKeys(accountSID string) ([]APIKey, error) {
-	rows, err := s.db.Query(`SELECT id,sid,account_sid,label,secret_hash,secret_enc,created_at,last_used_at,revoked_at
+	rows, err := s.db.Query(`SELECT `+apiKeyColumns+`
 		FROM api_keys WHERE account_sid=? ORDER BY id DESC`, accountSID)
 	if err != nil {
 		return nil, err
@@ -506,36 +573,39 @@ func (s *Store) ListAPIKeys(accountSID string) ([]APIKey, error) {
 	defer rows.Close()
 	var out []APIKey
 	for rows.Next() {
-		var k APIKey
-		var created int64
-		var last, revoked sql.NullInt64
-		if err := rows.Scan(&k.ID, &k.SID, &k.AccountSID, &k.Label, &k.SecretHash, &k.SecretEnc, &created, &last, &revoked); err != nil {
+		key, err := scanAPIKey(rows)
+		if err != nil {
 			return nil, err
 		}
-		k.CreatedAt = fromUnix(created)
-		k.LastUsedAt = scanNullTime(last)
-		k.RevokedAt = scanNullTime(revoked)
-		out = append(out, k)
+		out = append(out, *key)
 	}
 	return out, rows.Err()
 }
 
 func (s *Store) FindAPIKey(sid string) (*APIKey, error) {
-	row := s.db.QueryRow(`SELECT id,sid,account_sid,label,secret_hash,secret_enc,created_at,last_used_at,revoked_at
-		FROM api_keys WHERE sid=?`, sid)
-	var k APIKey
-	var created int64
-	var last, revoked sql.NullInt64
-	if err := row.Scan(&k.ID, &k.SID, &k.AccountSID, &k.Label, &k.SecretHash, &k.SecretEnc, &created, &last, &revoked); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrNotFound
-		}
+	row := s.db.QueryRow(`SELECT `+apiKeyColumns+` FROM api_keys WHERE sid=?`, sid)
+	return scanAPIKey(row)
+}
+
+func (s *Store) FindAPIKeyBySecretHash(hash string) (*APIKey, error) {
+	row := s.db.QueryRow(`SELECT `+apiKeyColumns+`
+		FROM api_keys WHERE secret_hash=? AND revoked_at IS NULL ORDER BY id DESC LIMIT 1`, hash)
+	return scanAPIKey(row)
+}
+
+func (s *Store) UpdateAPIKey(accountSID, sid, label string, scopes []string) (*APIKey, error) {
+	scopes = normalizeAPIKeyScopes(scopes)
+	res, err := s.db.Exec(`UPDATE api_keys SET label=?,scopes=?
+		WHERE sid=? AND account_sid=? AND revoked_at IS NULL`,
+		label, strings.Join(scopes, ","), sid, accountSID)
+	if err != nil {
 		return nil, err
 	}
-	k.CreatedAt = fromUnix(created)
-	k.LastUsedAt = scanNullTime(last)
-	k.RevokedAt = scanNullTime(revoked)
-	return &k, nil
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return nil, ErrNotFound
+	}
+	return s.FindAPIKey(sid)
 }
 
 func (s *Store) APIKeySecret(key *APIKey) (string, error) {

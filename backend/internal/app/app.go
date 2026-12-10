@@ -35,6 +35,7 @@ type App struct {
 	sipd  *sipd.Client
 	prov  *jio.Provisioner
 	logs  *logbuf.Buffer
+	mcp   *mcpLayer
 
 	httpClient *http.Client
 	started    time.Time
@@ -81,6 +82,7 @@ func New(cfg config.Config) (*App, error) {
 		started:     time.Now(),
 		lastEnvHash: lastHash,
 	}
+	a.mcp = newMCPLayer(a)
 	a.logf("Vani starting; data=%s socket=%s", cfg.DataDir, cfg.SocketPath)
 	return a, nil
 }

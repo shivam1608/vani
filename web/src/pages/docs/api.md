@@ -32,6 +32,8 @@ curl -u "$API_KEY_SID:$API_KEY_SECRET" "$BASE/v1/Accounts/$ACCOUNT_SID.json"
 
 The `{accountSid}` in the path must match the authenticated account.
 
+API keys need the `api` scope to use `/v1`. The `mcp` and `control` scopes are for the MCP endpoint.
+
 ## Endpoints
 
 | Method | Path | Purpose |

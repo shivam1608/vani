@@ -28,6 +28,8 @@ const (
 	settingSetupComplete     = "system.setup_complete"
 	settingAccountSID        = "twilio.account_sid"
 	settingSIPConfigHash     = "system.sip_config_hash"
+	settingMCPEnabled        = "mcp.enabled"
+	settingMCPTools          = "mcp.enabled_tools"
 )
 
 func (a *App) loadJio() (*jio.Credentials, bool, error) {
